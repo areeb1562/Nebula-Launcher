@@ -114,7 +114,7 @@ class _MainScreenState extends State<MainScreen> {
                       top: 0,
                       left: 0,
                       right: 0,
-                      child: HeaderWidget(),
+                      child: Header(),
                     ),
 
                     // Footer console prompts

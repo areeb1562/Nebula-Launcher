@@ -415,8 +415,6 @@ class _AddGameModalState extends State<AddGameModal> {
               ? NebulaImage(
                   currentPath,
                   fit: BoxFit.cover,
-                  remoteIp: Provider.of<AppProvider>(context, listen: false).remotePcIp,
-                  remotePin: Provider.of<AppProvider>(context, listen: false).remotePin,
                 )
               : const Center(child: Icon(Icons.image, size: 16, color: const Color(0xFF64748B))),
         ),

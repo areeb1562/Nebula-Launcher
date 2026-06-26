@@ -355,8 +355,6 @@ class LibraryView extends StatelessWidget {
       return NebulaImage(
         path,
         fit: BoxFit.cover,
-        remoteIp: provider.remotePcIp,
-        remotePin: provider.remotePin,
       );
     }
     return Container(

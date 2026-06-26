@@ -7,12 +7,10 @@ import 'package:flutter/services.dart';
 import 'package:win32_gamepad/win32_gamepad.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:path/path.dart' as p;
-import 'package:http/http.dart' as http;
 import '../database/db_helper.dart';
 import '../models/game.dart';
 import '../services/launcher_service.dart';
 import '../services/path_resolver.dart';
-import '../services/network_service.dart';
 
 class AppProvider extends ChangeNotifier {
   // Core state
@@ -27,17 +25,7 @@ class AppProvider extends ChangeNotifier {
   String _focusedElement = 'carousel'; // carousel, play-btn, info-btn
   int _focusedRowIdx = -1; // -1 = + Add Game row
 
-  // Remote sync client state
-  bool _isRemoteMode = false;
-  String _remotePcIp = '';
-  String _remotePin = '';
-  bool _isConnected = false;
-  Timer? _pollingTimer;
 
-  bool get isRemoteMode => _isRemoteMode;
-  String get remotePcIp => _remotePcIp;
-  String get remotePin => _remotePin;
-  bool get isConnected => _isConnected;
 
   // Profile drawer state
   bool _isProfileDrawerOpen = false;
@@ -103,18 +91,10 @@ class AppProvider extends ChangeNotifier {
   // Initialization & data loading
   // ---------------------------------------------------------------------
   Future<void> _init() async {
-    // 1. Fetch local settings first to check if remote mode is enabled
+    // 1. Fetch local settings
     try {
       _settings = await DatabaseHelper.instance.getSettings();
     } catch (_) {}
-
-    _isRemoteMode = _settings['remote_mode'] == 'true';
-    _remotePcIp = _settings['remote_pc_ip'] ?? '';
-    _remotePin = _settings['remote_pin'] ?? '';
-
-    if (_isRemoteMode && _remotePcIp.isNotEmpty && _remotePin.isNotEmpty) {
-      _startStatusPolling();
-    }
 
     // 2. Fetch games and sync profile settings
     await fetchGames();
@@ -127,11 +107,6 @@ class AppProvider extends ChangeNotifier {
       await platform.invokeMethod('setFullscreen', isFullscreen);
     } catch (e) {
       debugPrint('Failed to set fullscreen on startup: $e');
-    }
-
-    // 3. Start local background HTTP server automatically on PC
-    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-      await NetworkService.startServer();
     }
 
     // Launcher status callback
@@ -151,52 +126,19 @@ class AppProvider extends ChangeNotifier {
 
   Future<void> fetchGames() async {
     try {
-      if (_isRemoteMode && _remotePcIp.isNotEmpty) {
-        final uri = Uri.http('$_remotePcIp:2323', '/api/games', {'pin': _remotePin});
-        final response = await http.get(uri).timeout(const Duration(seconds: 4));
-        if (response.statusCode == 200) {
-          final List<dynamic> list = jsonDecode(response.body);
-          _games = list.map((map) => Game.fromMap(map)).toList();
-          _isConnected = true;
-        } else {
-          _isConnected = false;
-        }
-      } else {
-        _games = await DatabaseHelper.instance.getGames();
-      }
+      _games = await DatabaseHelper.instance.getGames();
       notifyListeners();
     } catch (e) {
       debugPrint('Error fetching games: $e');
-      if (_isRemoteMode) {
-        _isConnected = false;
-        notifyListeners();
-      }
     }
   }
 
   Future<void> fetchSettings() async {
     try {
       _settings = await DatabaseHelper.instance.getSettings();
-      if (_isRemoteMode && _remotePcIp.isNotEmpty) {
-        final uri = Uri.http('$_remotePcIp:2323', '/api/status', {'pin': _remotePin});
-        final response = await http.get(uri).timeout(const Duration(seconds: 4));
-        if (response.statusCode == 200) {
-          final data = jsonDecode(response.body);
-          _settings['profile_name'] = data['profile_name'] ?? 'PLAYER ONE';
-          _settings['profile_image'] = data['profile_image'] ?? 'assets/logos/logo.png';
-          _isGameRunning = data['is_game_running'] ?? false;
-          _isConnected = true;
-        } else {
-          _isConnected = false;
-        }
-      }
       notifyListeners();
     } catch (e) {
       debugPrint('Error fetching settings: $e');
-      if (_isRemoteMode) {
-        _isConnected = false;
-        notifyListeners();
-      }
     }
   }
 
@@ -331,37 +273,12 @@ class AppProvider extends ChangeNotifier {
   // ---------------------------------------------------------------------
   Future<void> playGame(Game game) async {
     if (_isGameRunning) return;
-    // If remote mode is enabled but no IP is configured, abort only on non-desktop platforms.
-    if (_isRemoteMode && _remotePcIp.isEmpty && !(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
-      debugPrint('Remote mode enabled but IP missing');
-      _isGameRunning = false;
-      _runningGameName = '';
-      notifyListeners();
-      throw Exception('Remote mode enabled but IP missing');
-    }
     _playSound('select');
     _runningGameName = game.name;
     _isGameRunning = true;
     notifyListeners();
     try {
-      if (_isRemoteMode && _remotePcIp.isNotEmpty && !(Platform.isWindows || Platform.isLinux || Platform.isMacOS)) {
-        final uri = Uri.http('$_remotePcIp:2323', '/api/launch');
-        final response = await http.post(
-          uri,
-          headers: {
-            'Content-Type': 'application/json',
-            'X-PIN': _remotePin,
-          },
-          body: jsonEncode({'id': game.id, 'pin': _remotePin}),
-        ).timeout(const Duration(seconds: 4));
-        
-        if (response.statusCode != 200) {
-          final errBody = jsonDecode(response.body);
-          throw Exception(errBody['error'] ?? 'Server error');
-        }
-      } else {
-        await LauncherService.instance.launchGame(game, _settings);
-      }
+      await LauncherService.instance.launchGame(game, _settings);
     } catch (e) {
       debugPrint('Failed to launch game: $e');
       _isGameRunning = false;
@@ -571,96 +488,8 @@ class AppProvider extends ChangeNotifier {
     }
   }
 
-  void _startStatusPolling() {
-    _pollingTimer?.cancel();
-    _pollingTimer = Timer.periodic(const Duration(seconds: 2), (timer) async {
-      if (!_isRemoteMode || _remotePcIp.isEmpty) {
-        timer.cancel();
-        return;
-      }
-      try {
-        final uri = Uri.http('$_remotePcIp:2323', '/api/status', {'pin': _remotePin});
-        final response = await http.get(uri).timeout(const Duration(seconds: 2));
-        if (response.statusCode == 200) {
-          final data = jsonDecode(response.body);
-          final bool wasRunning = _isGameRunning;
-          _isGameRunning = data['is_game_running'] ?? false;
-          
-          if (!_isConnected || wasRunning != _isGameRunning) {
-            _isConnected = true;
-            notifyListeners();
-          }
-        } else {
-          if (_isConnected) {
-            _isConnected = false;
-            notifyListeners();
-          }
-        }
-      } catch (_) {
-        if (_isConnected) {
-          _isConnected = false;
-          notifyListeners();
-        }
-      }
-    });
-  }
-
-  Future<void> connectToPC(String ip, String pin) async {
-    final cleanIp = ip.trim();
-    final cleanPin = pin.trim();
-    if (cleanIp.isEmpty || cleanPin.isEmpty) {
-      throw Exception('IP Address and PIN cannot be empty.');
-    }
-
-    try {
-      final uri = Uri.http('$cleanIp:2323', '/api/status', {'pin': cleanPin});
-      final response = await http.get(uri).timeout(const Duration(seconds: 4));
-      
-      if (response.statusCode == 200) {
-        _isRemoteMode = true;
-        _remotePcIp = cleanIp;
-        _remotePin = cleanPin;
-        _isConnected = true;
-
-        await DatabaseHelper.instance.saveSetting('remote_mode', 'true');
-        await DatabaseHelper.instance.saveSetting('remote_pc_ip', cleanIp);
-        await DatabaseHelper.instance.saveSetting('remote_pin', cleanPin);
-
-        await fetchGames();
-        await fetchSettings();
-        _startStatusPolling();
-      } else if (response.statusCode == 401) {
-        throw Exception('Unauthorized: Invalid PIN.');
-      } else {
-        throw Exception('Server returned status code ${response.statusCode}.');
-      }
-    } catch (e) {
-      debugPrint('Failed to connect to PC: $e');
-      rethrow;
-    }
-  }
-
-  Future<void> disconnectFromPC() async {
-    _isRemoteMode = false;
-    _remotePcIp = '';
-    _remotePin = '';
-    _isConnected = false;
-    _pollingTimer?.cancel();
-
-    await DatabaseHelper.instance.saveSetting('remote_mode', 'false');
-    await DatabaseHelper.instance.saveSetting('remote_pc_ip', '');
-    await DatabaseHelper.instance.saveSetting('remote_pin', '');
-
-    await fetchSettings();
-    await fetchGames();
-  }
-
   @override
   void dispose() {
-    _pollingTimer?.cancel();
-    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
-      NetworkService.stopServer();
-    }
     super.dispose();
   }
 }

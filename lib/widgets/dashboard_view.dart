@@ -1,11 +1,8 @@
 import 'dart:ui';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import '../providers/app_provider.dart';
 import '../models/game.dart';
-import '../services/path_resolver.dart';
 import '../widgets/nebula_image.dart';
 
 class DashboardView extends StatefulWidget {
@@ -52,14 +49,12 @@ class _DashboardViewState extends State<DashboardView> {
     final games = provider.games;
     final selectedIdx = provider.selectedGameIdx;
     final isCarouselFocused = provider.focusedElement == 'carousel';
-    final isMobile = Platform.isAndroid || Platform.isIOS;
 
-final screenHeight = MediaQuery.of(context).size.height;
-    final availableHeight = (screenHeight * (isMobile ? 0.40 : 0.45)) - 58.0;
+    final screenHeight = MediaQuery.of(context).size.height;
+    final availableHeight = (screenHeight * 0.45) - 58.0;
 
     // We want the card to fit nicely within availableHeight, leaving room for focus scaling (1.08x)
     double cardHeight = (availableHeight - 20.0) / 1.08;
-    if (isMobile && cardHeight > 280.0) cardHeight = 280.0; // clamp mobile height so cards don't get too large and shift up nicely
     // Clamp the card height between a reasonable minimum and the original maximum 2xl height (390.0)
     if (cardHeight < 120.0) cardHeight = 120.0;
     if (cardHeight > 390.0) cardHeight = 390.0;
@@ -67,8 +62,7 @@ final screenHeight = MediaQuery.of(context).size.height;
     // Maintain a perfect 2:3 card aspect ratio
     final cardWidth = cardHeight * 2 / 3;
     const double cardSpacing = 20.0;
-
-    final double sidePadding = isMobile ? (MediaQuery.of(context).size.width - cardWidth) / 2 : 100.0;
+    const double sidePadding = 100.0;
 
     if (games.isEmpty) {
       return Container(
@@ -76,41 +70,16 @@ final screenHeight = MediaQuery.of(context).size.height;
         child: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (isMobile) ...[
-                const Icon(Icons.cell_tower, size: 48, color: Colors.blue),
-                const SizedBox(height: 16),
-                const Text(
-                  'Nebula Remote Controller',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Connect this phone to your PC to launch your games.',
-                  style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.blue,
-                    foregroundColor: Colors.white,
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                    padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
-                  ),
-                  onPressed: () => provider.setProfileDrawerOpen(true),
-                  child: const Text('CONNECT TO PC', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
-                ),
-              ] else ...[
-                const Text(
-                  'No games added yet.',
-                  style: TextStyle(fontSize: 18, color: Color(0xFF64748B)),
-                ),
-                const SizedBox(height: 8),
-                const Text(
-                  'Open the Library (Tab) and press "Add Game".',
-                  style: TextStyle(fontSize: 12, color: Colors.grey),
-                ),
-              ]
+            children: const [
+              Text(
+                'No games added yet.',
+                style: TextStyle(fontSize: 18, color: Color(0xFF64748B)),
+              ),
+              SizedBox(height: 8),
+              Text(
+                'Open the Library (Tab) and press "Add Game".',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
+              ),
             ],
           ),
         ),
@@ -130,208 +99,195 @@ final screenHeight = MediaQuery.of(context).size.height;
         children: [
           // 1. HERO SECTION (Aspect ratio 3840/1240 matches background image)
           Expanded(
-            flex: isMobile ? 12 : 11,
+            flex: 11,
             child: ClipRect(
               child: Stack(
                 children: [
                   // Ambient Glow & Crisp Wallpaper Background (Cross-fade & Scale-down Zoom)
-                  Positioned(
-                    top: 0,
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
+                  Positioned.fill(
                     child: Transform.scale(
-                      scale: isMobile ? 1.15 : 1.0,
+                      scale: 1.0,
                       child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 500),
-                    switchInCurve: Curves.easeInOut,
-                    switchOutCurve: Curves.easeInOut,
-                    transitionBuilder: (Widget child, Animation<double> animation) {
-                      final scaleAnimation = Tween<double>(begin: 1.05, end: 1.0).animate(
-                        CurvedAnimation(parent: animation, curve: Curves.easeInOut),
-                      );
-                      return FadeTransition(
-                        opacity: animation,
-                        child: ScaleTransition(
-                          scale: scaleAnimation,
-                          child: child,
-                        ),
-                      );
-                    },
-                    child: Stack(
-                      key: ValueKey<int>(selectedGame.id ?? -1),
-                      children: [
-                        // Blurred backdrop glow
-                        Positioned.fill(
-                          child: ImageFiltered(
-                            imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
-                            child: AnimatedOpacity(
-                              duration: const Duration(milliseconds: 250),
-                              opacity: isCarouselFocused ? 0.35 : 0.45,
-                              child: _buildImage(selectedGame.backgroundImage, fit: BoxFit.cover),
+                        duration: const Duration(milliseconds: 500),
+                        switchInCurve: Curves.easeInOut,
+                        switchOutCurve: Curves.easeInOut,
+                        transitionBuilder: (Widget child, Animation<double> animation) {
+                          final scaleAnimation = Tween<double>(begin: 1.05, end: 1.0).animate(
+                            CurvedAnimation(parent: animation, curve: Curves.easeInOut),
+                          );
+                          return FadeTransition(
+                            opacity: animation,
+                            child: ScaleTransition(
+                              scale: scaleAnimation,
+                              child: child,
                             ),
-                          ),
-                        ),
-                        // Sharp front-facing hero image
-                        Positioned.fill(
-                          child: AnimatedOpacity(
-                            duration: const Duration(milliseconds: 250),
-                            opacity: isCarouselFocused ? 0.75 : 0.95,
-                            child: _buildImage(selectedGame.backgroundImage, fit: BoxFit.cover, alignment: Alignment.topCenter),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-
-                // Cinematic Gradients Overlay (Top, Left, Bottom)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.bottomCenter,
-                        end: Alignment.topCenter,
-                        colors: [
-                          const Color(0xFF05070C),
-                          const Color(0xFF05070C).withOpacity(0.7),
-                          Colors.transparent,
-                        ],
-                        stops: const [0.0, 0.15, 1.0],
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.centerLeft,
-                        end: Alignment.centerRight,
-                        colors: [
-                          const Color(0xFF05070C).withOpacity(0.9),
-                          const Color(0xFF05070C).withOpacity(0.6),
-                          const Color(0xFF05070C).withOpacity(0.1),
-                          Colors.transparent,
-                        ],
-                        stops: const [0.0, 0.2, 0.5, 1.0],
-                      ),
-                    ),
-                  ),
-                ),
-
-                // Hero Details & Controls (Placing absolute left)
-                Positioned(
-                  top: isMobile ? 88 : 96,
-                  bottom: isMobile ? 12 : 48,
-                  left: isMobile ? 24 : 56,
-                  right: isMobile ? 24 : 56,
-                  child: Column(
-                    crossAxisAlignment: isMobile ? CrossAxisAlignment.center : CrossAxisAlignment.start,
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      // Game Logo or Text Header (Fade & Slide-up Reveal)
-                      SizedBox(
-                        height: isMobile ? 44 : 96,
-                        child: AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 250),
-                          layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) {
-                            return Stack(
-                              alignment: isMobile ? Alignment.center : Alignment.centerLeft,
-                              children: <Widget>[
-                                ...previousChildren,
-                                if (currentChild != null) currentChild,
-                              ],
-                            );
-                          },
-                          switchInCurve: Curves.easeOutCubic,
-                          switchOutCurve: Curves.easeInCubic,
-                          transitionBuilder: (child, animation) {
-                            final offsetAnimation = Tween<Offset>(
-                              begin: const Offset(0.0, 0.2),
-                              end: Offset.zero,
-                            ).animate(animation);
-
-                            return FadeTransition(
-                              opacity: animation,
-                              child: SlideTransition(
-                                position: offsetAnimation,
-                                child: child,
+                          );
+                        },
+                        child: Stack(
+                          key: ValueKey<int>(selectedGame.id ?? -1),
+                          children: [
+                            // Blurred backdrop glow
+                            Positioned.fill(
+                              child: ImageFiltered(
+                                imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+                                child: AnimatedOpacity(
+                                  duration: const Duration(milliseconds: 250),
+                                  opacity: isCarouselFocused ? 0.35 : 0.45,
+                                  child: _buildImage(selectedGame.backgroundImage, fit: BoxFit.cover),
+                                ),
                               ),
-                            );
-                          },
-                          child: Align(
-                            key: ValueKey<String>('logo-${selectedGame.id}'),
-                            alignment: isMobile ? Alignment.center : Alignment.centerLeft,
-                            child: SizedBox(
-                              height: isMobile ? 44 : 96,
-                              child: selectedGame.logoImage.isNotEmpty
-                                  ? _buildImage(
-                                      selectedGame.logoImage,
-                                      fit: BoxFit.contain,
-                                      alignment: isMobile ? Alignment.center : Alignment.centerLeft,
-                                    )
-                                  : Text(
-                                      selectedGame.name.toUpperCase(),
-                                      style: TextStyle(
-                                        color: Colors.white,
-                                        fontSize: isMobile ? 24 : 36,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: 2.0,
+                            ),
+                            // Sharp front-facing hero image
+                            Positioned.fill(
+                              child: AnimatedOpacity(
+                                duration: const Duration(milliseconds: 250),
+                                opacity: isCarouselFocused ? 0.75 : 0.95,
+                                child: _buildImage(selectedGame.backgroundImage, fit: BoxFit.cover, alignment: Alignment.topCenter),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Cinematic Gradients Overlay (Top, Left, Bottom)
+                  Positioned.fill(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.bottomCenter,
+                          end: Alignment.topCenter,
+                          colors: [
+                            const Color(0xFF05070C),
+                            const Color(0xFF05070C).withOpacity(0.7),
+                            Colors.transparent,
+                          ],
+                          stops: const [0.0, 0.15, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned.fill(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.centerLeft,
+                          end: Alignment.centerRight,
+                          colors: [
+                            const Color(0xFF05070C).withOpacity(0.9),
+                            const Color(0xFF05070C).withOpacity(0.6),
+                            const Color(0xFF05070C).withOpacity(0.1),
+                            Colors.transparent,
+                          ],
+                          stops: const [0.0, 0.2, 0.5, 1.0],
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  // Hero Details & Controls (Placing absolute left)
+                  Positioned(
+                    top: 96,
+                    bottom: 48,
+                    left: 56,
+                    right: 56,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        // Game Logo or Text Header (Fade & Slide-up Reveal)
+                        SizedBox(
+                          height: 96,
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 250),
+                            layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) {
+                              return Stack(
+                                alignment: Alignment.centerLeft,
+                                children: <Widget>[
+                                  ...previousChildren,
+                                  if (currentChild != null) currentChild,
+                                ],
+                              );
+                            },
+                            switchInCurve: Curves.easeOutCubic,
+                            switchOutCurve: Curves.easeInCubic,
+                            transitionBuilder: (child, animation) {
+                              final offsetAnimation = Tween<Offset>(
+                                begin: const Offset(0.0, 0.2),
+                                end: Offset.zero,
+                              ).animate(animation);
+
+                              return FadeTransition(
+                                opacity: animation,
+                                child: SlideTransition(
+                                  position: offsetAnimation,
+                                  child: child,
+                                ),
+                              );
+                            },
+                            child: Align(
+                              key: ValueKey<String>('logo-${selectedGame.id}'),
+                              alignment: Alignment.centerLeft,
+                              child: SizedBox(
+                                height: 96,
+                                child: selectedGame.logoImage.isNotEmpty
+                                    ? _buildImage(
+                                        selectedGame.logoImage,
+                                        fit: BoxFit.contain,
+                                        alignment: Alignment.centerLeft,
+                                      )
+                                    : Text(
+                                        selectedGame.name.toUpperCase(),
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 36,
+                                          fontWeight: FontWeight.w900,
+                                          letterSpacing: 2.0,
+                                        ),
                                       ),
-                                    ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 12),
+                        const SizedBox(height: 12),
 
-                      // Description (Fade & Reveal)
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 400),
-                        child: Container(
-                          key: ValueKey<String>('desc-${selectedGame.id}'),
-                          height: isMobile ? 60 : 40,
-                          width: isMobile ? double.infinity : MediaQuery.of(context).size.width * 0.4,
-                          alignment: isMobile ? Alignment.center : Alignment.topLeft,
-                          child: Text(
-                            selectedGame.description.isNotEmpty
-                                ? selectedGame.description
-                                : 'No description provided.',
-                            maxLines: isMobile ? 4 : 2,
-                            textAlign: isMobile ? TextAlign.center : TextAlign.start,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: const Color(0xFFB4C6EF),
-                              fontSize: isMobile ? 10 : 13,
-                              height: 1.4,
+                        // Description (Fade & Reveal)
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 400),
+                          child: Container(
+                            key: ValueKey<String>('desc-${selectedGame.id}'),
+                            height: 40,
+                            width: MediaQuery.of(context).size.width * 0.4,
+                            alignment: Alignment.topLeft,
+                            child: Text(
+                              selectedGame.description.isNotEmpty
+                                  ? selectedGame.description
+                                  : 'No description provided.',
+                              maxLines: 2,
+                              textAlign: TextAlign.start,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFFB4C6EF),
+                                fontSize: 13,
+                                height: 1.4,
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 16),
+                        const SizedBox(height: 16),
 
-                      // Hero Buttons
-                      Row(
-                        mainAxisAlignment: isMobile ? MainAxisAlignment.center : MainAxisAlignment.start,
-                        children: [
-                          // Play Button
-                          _buildButton(
-                            label: 'PLAY',
-                            icon: Icons.play_arrow,
-                            isFocused: isMobile || provider.focusedElement == 'play-btn',
-                            onTap: () => provider.playGame(selectedGame),
-                          ),
-                          if (!isMobile) ...[
+                        // Hero Buttons
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.start,
+                          children: [
+                            // Play Button
+                            _buildButton(
+                              label: 'PLAY',
+                              icon: Icons.play_arrow,
+                              isFocused: provider.focusedElement == 'play-btn',
+                              onTap: () => provider.playGame(selectedGame),
+                            ),
                             const SizedBox(width: 16),
                             // More Info Button
                             _buildButton(
@@ -342,19 +298,18 @@ final screenHeight = MediaQuery.of(context).size.height;
                               onTap: () => provider.setSelectedGameForEdit(selectedGame),
                             ),
                           ],
-                        ],
-                      ),
-                    ],
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
 
           // 2. GAME CAROUSEL SECTION
           Expanded(
-            flex: isMobile ? 8 : 9,
+            flex: 9,
             child: Container(
               color: const Color(0xFF05070C),
               padding: const EdgeInsets.symmetric(vertical: 16),
@@ -368,7 +323,7 @@ final screenHeight = MediaQuery.of(context).size.height;
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.bold,
-                        color: const Color(0xFF64748B),
+                        color: Color(0xFF64748B),
                         letterSpacing: 1.5,
                       ),
                     ),
@@ -391,38 +346,15 @@ final screenHeight = MediaQuery.of(context).size.height;
                                 }
                               } else if (notification is ScrollEndNotification) {
                                 setState(() {
-                                  _isUserScrolling = false;
+                                    _isUserScrolling = false;
                                 });
-                                // When sliding has finished, calculate which card is closest to the center,
-                                // select it, and snap the list to center that card perfectly.
-                                if (isMobile) {
-                                  Future.microtask(() {
-                                    if (!mounted || !_scrollController.hasClients) return;
-                                    final viewportWidth = _scrollController.position.viewportDimension;
-                                    final scrollOffset = _scrollController.offset;
-                                    
-                                    // Calculate center index
-                                    final centerIdx = ((scrollOffset + (viewportWidth / 2) - sidePadding - (cardWidth / 2)) / (cardWidth + cardSpacing)).round();
-                                    final clampedIdx = centerIdx.clamp(0, games.length - 1);
-                                    
-                                    provider.setSelectedGameIdx(clampedIdx);
-                                    
-                                    _scrollToIndex(
-                                      clampedIdx,
-                                      games.length,
-                                      cardWidth,
-                                      cardSpacing,
-                                      sidePadding,
-                                    );
-                                  });
-                                }
                               }
                               return false;
                             },
                             child: ListView.builder(
                               controller: _scrollController,
                               scrollDirection: Axis.horizontal,
-                              padding: EdgeInsets.symmetric(horizontal: sidePadding),
+                              padding: const EdgeInsets.symmetric(horizontal: sidePadding),
                               itemCount: games.length,
                               itemBuilder: (context, i) {
                                 final game = games[i];
@@ -438,11 +370,9 @@ final screenHeight = MediaQuery.of(context).size.height;
                                         provider.setFocusedElement('carousel');
                                       },
                                       child: AnimatedScale(
-                                        scale: isMobile
-                                            ? (isSelected ? 1.05 : 0.90)
-                                            : (isSelected
-                                                ? (isCarouselFocused ? 1.08 : 1.05)
-                                                : 0.95),
+                                        scale: isSelected
+                                            ? (isCarouselFocused ? 1.08 : 1.05)
+                                            : 0.95,
                                         duration: const Duration(milliseconds: 200),
                                         curve: Curves.easeOut,
                                         child: Container(
@@ -452,11 +382,11 @@ final screenHeight = MediaQuery.of(context).size.height;
                                             boxShadow: isSelected
                                                 ? [
                                                     BoxShadow(
-                                                      color: isCarouselFocused && !isMobile
+                                                      color: isCarouselFocused
                                                           ? const Color(0xFF3B82F6).withOpacity(0.6)
                                                           : Colors.white.withOpacity(0.2),
-                                                      blurRadius: isCarouselFocused && !isMobile ? 25 : 15,
-                                                      spreadRadius: isCarouselFocused && !isMobile ? 2 : 1,
+                                                      blurRadius: isCarouselFocused ? 25 : 15,
+                                                      spreadRadius: isCarouselFocused ? 2 : 1,
                                                     )
                                                   ]
                                                 : [],
@@ -470,7 +400,7 @@ final screenHeight = MediaQuery.of(context).size.height;
                                             ),
                                             clipBehavior: Clip.antiAlias,
                                             child: AnimatedOpacity(
-                                              opacity: isSelected ? 1.0 : (isMobile ? 0.45 : 0.6),
+                                              opacity: isSelected ? 1.0 : 0.6,
                                               duration: const Duration(milliseconds: 200),
                                               child: _buildCardContent(game),
                                             ),
@@ -490,7 +420,7 @@ final screenHeight = MediaQuery.of(context).size.height;
                           left: 0,
                           top: 0,
                           bottom: 0,
-                          width: isMobile ? 40 : 100,
+                          width: 100,
                           child: IgnorePointer(
                             child: Container(
                               decoration: const BoxDecoration(
@@ -505,7 +435,7 @@ final screenHeight = MediaQuery.of(context).size.height;
                               ),
                               alignment: Alignment.centerLeft,
                               padding: const EdgeInsets.only(left: 16),
-                              child: !isMobile && selectedIdx > 0
+                              child: selectedIdx > 0
                                   ? const _PulseScrollIndicator(text: '<')
                                   : null,
                             ),
@@ -517,7 +447,7 @@ final screenHeight = MediaQuery.of(context).size.height;
                           right: 0,
                           top: 0,
                           bottom: 0,
-                          width: isMobile ? 40 : 100,
+                          width: 100,
                           child: IgnorePointer(
                             child: Container(
                               decoration: const BoxDecoration(
@@ -532,7 +462,7 @@ final screenHeight = MediaQuery.of(context).size.height;
                               ),
                               alignment: Alignment.centerRight,
                               padding: const EdgeInsets.only(right: 16),
-                              child: !isMobile && selectedIdx < games.length - 1
+                              child: selectedIdx < games.length - 1
                                   ? const _PulseScrollIndicator(text: '>')
                                   : null,
                             ),
@@ -608,12 +538,9 @@ final screenHeight = MediaQuery.of(context).size.height;
   Widget _buildCardContent(Game game) {
     final path = game.cardImage;
     if (path.isNotEmpty && !path.endsWith('.svg')) {
-      final provider = Provider.of<AppProvider>(context, listen: false);
       return NebulaImage(
         path,
         fit: BoxFit.cover,
-        remoteIp: provider.remotePcIp,
-        remotePin: provider.remotePin,
       );
     }
 
@@ -655,13 +582,10 @@ final screenHeight = MediaQuery.of(context).size.height;
   }
 
   Widget _buildImage(String path, {required BoxFit fit, Alignment alignment = Alignment.center}) {
-    final provider = Provider.of<AppProvider>(context, listen: false);
     return NebulaImage(
       path,
       fit: fit,
       alignment: alignment,
-      remoteIp: provider.remotePcIp,
-      remotePin: provider.remotePin,
     );
   }
 }
