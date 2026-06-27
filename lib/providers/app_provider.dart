@@ -128,11 +128,54 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> fetchGames() async {
     try {
-      _games = await DatabaseHelper.instance.getGames();
+      final gamesList = await DatabaseHelper.instance.getGames();
+      if (_settings.isEmpty) {
+        _settings = await DatabaseHelper.instance.getSettings();
+      }
+      final orderStr = _settings['games_order'] ?? '';
+      if (orderStr.isNotEmpty) {
+        final orderList = orderStr
+            .split(',')
+            .map((id) => int.tryParse(id))
+            .whereType<int>()
+            .toList();
+        final orderMap = {for (int i = 0; i < orderList.length; i++) orderList[i]: i};
+        gamesList.sort((a, b) {
+          final indexA = orderMap[a.id] ?? (999999 + (a.id ?? 0));
+          final indexB = orderMap[b.id] ?? (999999 + (b.id ?? 0));
+          return indexA.compareTo(indexB);
+        });
+      }
+      _games = gamesList;
+      if (_selectedGameIdx >= _games.length) {
+        _selectedGameIdx = _games.isNotEmpty ? _games.length - 1 : 0;
+      }
       notifyListeners();
     } catch (e) {
       debugPrint('Error fetching games: $e');
     }
+  }
+
+  Future<void> reorderGames(int oldIndex, int newIndex) async {
+    if (oldIndex < 0 || oldIndex >= _games.length || newIndex < 0 || newIndex >= _games.length) return;
+
+    final game = _games.removeAt(oldIndex);
+    _games.insert(newIndex, game);
+
+    // Maintain focus on the moved item
+    if (_focusedRowIdx == oldIndex) {
+      _focusedRowIdx = newIndex;
+    } else if (oldIndex < _focusedRowIdx && newIndex >= _focusedRowIdx) {
+      _focusedRowIdx--;
+    } else if (oldIndex > _focusedRowIdx && newIndex <= _focusedRowIdx) {
+      _focusedRowIdx++;
+    }
+
+    notifyListeners();
+
+    final orderStr = _games.map((g) => g.id).whereType<int>().join(',');
+    _settings['games_order'] = orderStr;
+    await DatabaseHelper.instance.saveSetting('games_order', orderStr);
   }
 
   Future<void> fetchSettings() async {
@@ -243,15 +286,6 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> reorderGames(int oldIndex, int newIndex) async {
-    if (oldIndex < 0 || oldIndex >= _games.length) return;
-    if (newIndex < 0 || newIndex >= _games.length) return;
-    final game = _games.removeAt(oldIndex);
-    _games.insert(newIndex, game);
-    // Persist order later if needed.
-    notifyListeners();
-  }
-
   // ---------------------------------------------------------------------
   // Settings & assets
   // ---------------------------------------------------------------------
@@ -331,12 +365,37 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
         }
       }
     } else if (_currentView == 'library') {
-      if (direction == 'down' && _focusedRowIdx < _games.length - 1) {
-        _focusedRowIdx++;
-        navigated = true;
-      } else if (direction == 'up' && _focusedRowIdx > -1) {
-        _focusedRowIdx--;
-        navigated = true;
+      if (direction == 'down') {
+        if (_focusedRowIdx == -1) {
+          if (_games.isNotEmpty) {
+            _focusedRowIdx = 0;
+            navigated = true;
+          }
+        } else if (_focusedRowIdx + 4 < _games.length) {
+          _focusedRowIdx += 4;
+          navigated = true;
+        } else if (_focusedRowIdx + 4 >= _games.length && _focusedRowIdx < _games.length - 1) {
+          _focusedRowIdx = _games.length - 1;
+          navigated = true;
+        }
+      } else if (direction == 'up') {
+        if (_focusedRowIdx >= 4) {
+          _focusedRowIdx -= 4;
+          navigated = true;
+        } else if (_focusedRowIdx >= 0) {
+          _focusedRowIdx = -1;
+          navigated = true;
+        }
+      } else if (direction == 'left') {
+        if (_focusedRowIdx > 0 && _focusedRowIdx % 4 != 0) {
+          _focusedRowIdx--;
+          navigated = true;
+        }
+      } else if (direction == 'right') {
+        if (_focusedRowIdx != -1 && _focusedRowIdx < _games.length - 1 && _focusedRowIdx % 4 != 3) {
+          _focusedRowIdx++;
+          navigated = true;
+        }
       }
     }
 

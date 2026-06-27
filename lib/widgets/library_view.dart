@@ -1,10 +1,7 @@
 import 'package:flutter/material.dart';
-import 'package:path/path.dart' as p;
-
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
 import '../models/game.dart';
-import '../services/path_resolver.dart';
 import '../widgets/nebula_image.dart';
 
 class LibraryView extends StatelessWidget {
@@ -24,7 +21,7 @@ class LibraryView extends StatelessWidget {
 
     return Container(
       color: const Color(0xFF05070C),
-      padding: const EdgeInsets.only(left: 56, right: 56, top: 96, bottom: 24),
+      padding: const EdgeInsets.only(left: 100, right: 100, top: 96, bottom: 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -117,20 +114,17 @@ class LibraryView extends StatelessWidget {
                   style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.bold,
-                    color: const Color(0xFF64748B),
+                    color: Color(0xFF64748B),
                     letterSpacing: 1.0,
                   ),
                 ),
-                const Padding(
-                  padding: EdgeInsets.only(right: 96),
-                  child: Text(
-                    'DATE ADDED',
-                    style: TextStyle(
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF64748B),
-                      letterSpacing: 1.0,
-                    ),
+                Text(
+                  'DATE ADDED',
+                  style: const TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.bold,
+                    color: Color(0xFF64748B),
+                    letterSpacing: 1.0,
                   ),
                 ),
               ],
@@ -138,133 +132,75 @@ class LibraryView extends StatelessWidget {
           ),
           const SizedBox(height: 12),
 
-          // Scrollable Game Rows
+          // Scrollable Game Grid (4 columns, smaller covers)
           Expanded(
             child: games.isEmpty
                 ? const Center(
                     child: Text(
                       'No games in library.',
-                      style: TextStyle(color: const Color(0xFF64748B)),
+                      style: TextStyle(color: Color(0xFF64748B)),
                     ),
                   )
-                : ListView.builder(
+                : GridView.builder(
+                    padding: const EdgeInsets.only(bottom: 24),
+                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: 4,
+                      crossAxisSpacing: 24,
+                      mainAxisSpacing: 24,
+                      childAspectRatio: 1.48, // Taller cells to support 920:340 cover and detailed card text below
+                    ),
                     itemCount: games.length,
                     itemBuilder: (context, i) {
                       final game = games[i];
                       final isRowFocused = focusedIdx == i;
 
-                      return MouseRegion(
-                        cursor: SystemMouseCursors.click,
-                        child: GestureDetector(
-                          onTap: () {
-                            provider.setFocusedRowIdx(i);
-                            provider.setSelectedGameForEdit(game);
-                          },
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 150),
-                            margin: const EdgeInsets.only(bottom: 10),
-                            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-                            decoration: BoxDecoration(
-                              color: isRowFocused
-                                  ? const Color(0x661E293B)
-                                  : const Color(0x191E293B),
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(
-                                color: isRowFocused ? Colors.white : Colors.white.withOpacity(0.05),
-                                width: 1.5,
-                              ),
-                              boxShadow: isRowFocused
-                                  ? [
-                                      BoxShadow(
-                                        color: Colors.blue.withOpacity(0.2),
-                                        blurRadius: 10,
-                                        spreadRadius: 1,
-                                      )
-                                    ]
-                                  : [],
-                            ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                // Left Side: Grip + Cover + Title Info
-                                Expanded(
-                                  child: Row(
-                                    children: [
-                                      const Icon(
-                                        Icons.drag_indicator,
-                                        size: 16,
-                                        color: const Color(0xFF64748B),
-                                      ),
-                                      const SizedBox(width: 12),
-                                      // Cover Thumbnail
-                                      Container(
-                                        width: 80,
-                                        height: 40,
-                                        decoration: BoxDecoration(
-                                          color: Colors.black,
-                                          borderRadius: BorderRadius.circular(6),
-                                          border: Border.all(color: Colors.white10),
-                                        ),
-                                        clipBehavior: Clip.antiAlias,
-                                        child: _buildCoverContent(game, provider),
-                                      ),
-                                      const SizedBox(width: 16),
-                                      // Name & Developer
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          mainAxisAlignment: MainAxisAlignment.center,
-                                          children: [
-                                            Text(
-                                              game.name.toUpperCase(),
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                color: Colors.white,
-                                                fontSize: 13,
-                                                fontWeight: FontWeight.w800,
-                                                letterSpacing: 0.5,
-                                              ),
-                                            ),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              game.developer.isNotEmpty
-                                                  ? game.developer
-                                                  : 'Unknown Developer',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: const TextStyle(
-                                                color: const Color(0xFF64748B),
-                                                fontSize: 10,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ],
+                      return DragTarget<int>(
+                        onWillAcceptWithDetails: (details) => details.data != i,
+                        onAcceptWithDetails: (details) {
+                          provider.reorderGames(details.data, i);
+                        },
+                        builder: (context, candidateData, rejectedData) {
+                          final isHovered = candidateData.isNotEmpty;
+                          return Draggable<int>(
+                            data: i,
+                            feedback: Opacity(
+                              opacity: 0.7,
+                              child: Material(
+                                color: Colors.transparent,
+                                child: SizedBox(
+                                  width: (MediaQuery.of(context).size.width - 200 - 72) / 4,
+                                  child: _buildCardItem(
+                                    context,
+                                    provider,
+                                    game,
+                                    i,
+                                    isFocused: false,
+                                    isDraggingHover: false,
                                   ),
                                 ),
-
-                                // Right Side: Date Added + Options
-                                Row(
-                                  children: [
-                                    Text(
-                                      _formatDate(game.createdAt),
-                                      style: const TextStyle(
-                                        fontSize: 11,
-                                        color: const Color(0xFF64748B),
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    const SizedBox(width: 32),
-                                    // Pop-up menu button
-                                    _buildPopupMenuButton(context, provider, game),
-                                  ],
-                                ),
-                              ],
+                              ),
                             ),
-                          ),
-                        ),
+                            childWhenDragging: Opacity(
+                              opacity: 0.3,
+                              child: _buildCardItem(
+                                context,
+                                provider,
+                                game,
+                                i,
+                                isFocused: false,
+                                isDraggingHover: false,
+                              ),
+                            ),
+                            child: _buildCardItem(
+                              context,
+                              provider,
+                              game,
+                              i,
+                              isFocused: isRowFocused,
+                              isDraggingHover: isHovered,
+                            ),
+                          );
+                        },
                       );
                     },
                   ),
@@ -274,9 +210,151 @@ class LibraryView extends StatelessWidget {
     );
   }
 
+  Widget _buildCardItem(
+    BuildContext context,
+    AppProvider provider,
+    Game game,
+    int index, {
+    required bool isFocused,
+    required bool isDraggingHover,
+  }) {
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 150),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(
+        color: isFocused
+            ? const Color(0x661E293B)
+            : isDraggingHover
+                ? Colors.blue.withOpacity(0.1)
+                : const Color(0x191E293B),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: isFocused
+              ? const Color(0xFF3B82F6)
+              : isDraggingHover
+                  ? Colors.blue
+                  : Colors.white.withOpacity(0.05),
+          width: isFocused || isDraggingHover ? 2.0 : 1.5,
+        ),
+        boxShadow: isFocused
+            ? [
+                BoxShadow(
+                  color: const Color(0xFF3B82F6).withOpacity(0.4),
+                  blurRadius: 15,
+                  spreadRadius: 1,
+                )
+              ]
+            : [],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Cover artwork (wide banner) with aspect ratio 920:340
+          Expanded(
+            child: AspectRatio(
+              aspectRatio: 920 / 340,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.white.withOpacity(0.05)),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  children: [
+                    // Gesture Detector ONLY around the cover image artwork with rounded corners
+                    Positioned.fill(
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: MouseRegion(
+                          cursor: SystemMouseCursors.click,
+                          child: GestureDetector(
+                            onTap: () {
+                              provider.setFocusedRowIdx(index);
+                              provider.setSelectedGameForEdit(game);
+                            },
+                            child: _buildCoverContent(game, provider),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          // Details row under the image
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // Left side: Name & Developer
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      game.name.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      game.developer.isNotEmpty ? game.developer.toUpperCase() : 'UNKNOWN DEVELOPER',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withOpacity(0.4),
+                        fontSize: 9,
+                        fontWeight: FontWeight.bold,
+                        letterSpacing: 0.5,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              // Right side: Date Added & Icons (Platform + Popup Menu)
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Text(
+                    _formatDate(game.createdAt).toUpperCase(),
+                    style: const TextStyle(
+                      color: Color(0xFF64748B),
+                      fontSize: 8,
+                      fontWeight: FontWeight.bold,
+                      letterSpacing: 0.5,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _platformIcon(game),
+                      const SizedBox(width: 6),
+                      _buildPopupMenuButton(context, provider, game),
+                    ],
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _buildPopupMenuButton(BuildContext context, AppProvider provider, Game game) {
     return PopupMenuButton<String>(
-      icon: const Icon(Icons.more_horiz, color: const Color(0xFF64748B)),
+      icon: const Icon(Icons.more_vert, color: Color(0xFF64748B), size: 14),
+      padding: EdgeInsets.zero,
       color: const Color(0xFF0F172A),
       elevation: 4,
       shape: RoundedRectangleBorder(
@@ -288,17 +366,27 @@ class LibraryView extends StatelessWidget {
           provider.playGame(game);
         } else if (val == 'edit') {
           provider.setSelectedGameForEdit(game);
+        } else if (val == 'move_backward') {
+          final idx = provider.games.indexOf(game);
+          if (idx > 0) {
+            await provider.reorderGames(idx, idx - 1);
+          }
+        } else if (val == 'move_forward') {
+          final idx = provider.games.indexOf(game);
+          if (idx < provider.games.length - 1) {
+            await provider.reorderGames(idx, idx + 1);
+          }
         } else if (val == 'delete') {
           final confirm = await showDialog<bool>(
             context: context,
             builder: (context) => AlertDialog(
               backgroundColor: const Color(0xFF0F172A),
               title: const Text('DELETE GAME', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
-              content: Text('Are you sure you want to delete ${game.name}?', style: const TextStyle(fontSize: 12, color: const Color(0xFF64748B))),
+              content: Text('Are you sure you want to delete ${game.name}?', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.of(context).pop(false),
-                  child: const Text('CANCEL', style: TextStyle(color: const Color(0xFF64748B), fontSize: 11)),
+                  child: const Text('CANCEL', style: TextStyle(color: Color(0xFF64748B), fontSize: 11)),
                 ),
                 ElevatedButton(
                   style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
@@ -313,39 +401,64 @@ class LibraryView extends StatelessWidget {
           }
         }
       },
-      itemBuilder: (context) => [
-        const PopupMenuItem(
-          value: 'play',
-          child: Row(
-            children: [
-              Icon(Icons.play_arrow, color: Colors.green, size: 16),
-              SizedBox(width: 8),
-              Text('Play Game', style: TextStyle(fontSize: 11, color: Colors.white)),
-            ],
+      itemBuilder: (context) {
+        final idx = provider.games.indexOf(game);
+        return [
+          const PopupMenuItem(
+            value: 'play',
+            child: Row(
+              children: [
+                Icon(Icons.play_arrow, color: Colors.green, size: 16),
+                SizedBox(width: 8),
+                Text('Play Game', style: TextStyle(fontSize: 11, color: Colors.white)),
+              ],
+            ),
           ),
-        ),
-        const PopupMenuItem(
-          value: 'edit',
-          child: Row(
-            children: [
-              Icon(Icons.edit, color: Colors.blue, size: 16),
-              SizedBox(width: 8),
-              Text('Edit Game', style: TextStyle(fontSize: 11, color: Colors.white)),
-            ],
+          const PopupMenuItem(
+            value: 'edit',
+            child: Row(
+              children: [
+                Icon(Icons.edit, color: Colors.blue, size: 16),
+                SizedBox(width: 8),
+                Text('Edit Details', style: TextStyle(fontSize: 11, color: Colors.white)),
+              ],
+            ),
           ),
-        ),
-        const PopupMenuDivider(height: 1),
-        const PopupMenuItem(
-          value: 'delete',
-          child: Row(
-            children: [
-              Icon(Icons.delete, color: Colors.red, size: 16),
-              SizedBox(width: 8),
-              Text('Delete', style: TextStyle(fontSize: 11, color: Colors.red)),
-            ],
+          if (idx > 0)
+            const PopupMenuItem(
+              value: 'move_backward',
+              child: Row(
+                children: [
+                  Icon(Icons.arrow_back, color: Colors.orange, size: 16),
+                  SizedBox(width: 8),
+                  Text('Move Backward', style: TextStyle(fontSize: 11, color: Colors.white)),
+                ],
+              ),
+            ),
+          if (idx < provider.games.length - 1)
+            const PopupMenuItem(
+              value: 'move_forward',
+              child: Row(
+                children: [
+                  Icon(Icons.arrow_forward, color: Colors.orange, size: 16),
+                  SizedBox(width: 8),
+                  Text('Move Forward', style: TextStyle(fontSize: 11, color: Colors.white)),
+                ],
+              ),
+            ),
+          const PopupMenuDivider(height: 1),
+          const PopupMenuItem(
+            value: 'delete',
+            child: Row(
+              children: [
+                Icon(Icons.delete, color: Colors.red, size: 16),
+                SizedBox(width: 8),
+                Text('Delete', style: TextStyle(fontSize: 11, color: Colors.red)),
+              ],
+            ),
           ),
-        ),
-      ],
+        ];
+      },
     );
   }
 
@@ -369,31 +482,34 @@ class LibraryView extends StatelessWidget {
         ),
       ),
       child: Center(
-        child: Text(
-          game.name.substring(0, game.name.length > 3 ? 3 : game.name.length).toUpperCase(),
-          style: const TextStyle(
-            color: Colors.white60,
-            fontSize: 10,
-            fontWeight: FontWeight.bold,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          child: Text(
+            game.name.toUpperCase(),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white60,
+              fontSize: 11,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ),
       ),
     );
   }
 
-  /// Returns an icon widget representing the game's launch platform.
   Widget _platformIcon(Game game) {
     switch (game.launchType) {
       case 'pc':
-        return const Icon(Icons.computer, size: 16, color: Colors.white70);
+        return const Icon(Icons.computer, size: 14, color: Colors.white70);
       case 'steam':
-        return const Icon(Icons.videogame_asset, size: 16, color: Colors.white70);
+        return const Icon(Icons.videogame_asset, size: 14, color: Colors.white70);
       case 'epic':
-        return const Icon(Icons.bolt, size: 16, color: Colors.white70);
+        return const Icon(Icons.bolt, size: 14, color: Colors.white70);
       case 'apk':
-        return const Icon(Icons.android, size: 16, color: Colors.white70);
+        return const Icon(Icons.android, size: 14, color: Colors.white70);
       case 'emulator':
-        return const Icon(Icons.gamepad, size: 16, color: Colors.white70);
+        return const Icon(Icons.gamepad, size: 14, color: Colors.white70);
       default:
         return const SizedBox.shrink();
     }
