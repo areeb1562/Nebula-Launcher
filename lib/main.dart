@@ -1,13 +1,27 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:provider/provider.dart';
 import 'database/db_helper.dart';
 import 'providers/app_provider.dart';
 import 'screens/main_screen.dart';
+import 'services/path_resolver.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  
+  // Initialize application support directory for persistent user assets
+  try {
+    final appSupport = await getApplicationSupportDirectory();
+    PathResolver.appSupportDir = appSupport.path;
+  } catch (e) {
+    debugPrint('Failed to get application support directory: $e');
+  }
+  
+  // Limit global image cache to conserve RAM (Max 35 images, 40 MB)
+  PaintingBinding.instance.imageCache.maximumSize = 35;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 40 * 1024 * 1024;
   
   // Trigger DB opening to ensure FFI works and database initializes
   await DatabaseHelper.instance.database;

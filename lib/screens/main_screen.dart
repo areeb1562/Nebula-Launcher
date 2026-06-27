@@ -139,7 +139,7 @@ class _MainScreenState extends State<MainScreen> {
                     maxWidth: 320,
                     alignment: Alignment.topRight,
                     child: provider.isProfileDrawerOpen
-                        ? Semantics(excludeSemantics: true, child: const ProfileDrawer())
+                        ? Semantics(excludeSemantics: true, child: const RepaintBoundary(child: ProfileDrawer()))
                         : const SizedBox.shrink(),
                   ),
                 ),
@@ -155,7 +155,7 @@ class _MainScreenState extends State<MainScreen> {
                     maxWidth: 420,
                     alignment: Alignment.topRight,
                     child: isEditDrawerOpen
-                        ? Semantics(excludeSemantics: true, child: const GameDrawer())
+                        ? Semantics(excludeSemantics: true, child: const RepaintBoundary(child: GameDrawer()))
                         : const SizedBox.shrink(),
                   ),
                 ),
@@ -166,7 +166,14 @@ class _MainScreenState extends State<MainScreen> {
 
           // Add Game slide-over overlay (slides in on the right with dark blur backdrop)
           if (provider.isAddModalOpen)
-            Semantics(excludeSemantics: true, child: const AddGameModal()),
+            Positioned.fill(
+              child: Semantics(
+                excludeSemantics: true,
+                child: const RepaintBoundary(
+                  child: AddGameModal(),
+                ),
+              ),
+            ),
         ],
       ),
     );

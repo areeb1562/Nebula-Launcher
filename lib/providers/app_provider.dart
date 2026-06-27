@@ -12,8 +12,9 @@ import '../models/game.dart';
 import '../services/launcher_service.dart';
 import '../services/path_resolver.dart';
 
-class AppProvider extends ChangeNotifier {
+class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
   // Core state
+  bool _isAppActive = true;
   List<Game> _games = [];
   Map<String, String> _settings = {};
   String _currentView = 'dashboard'; // dashboard or library
@@ -91,6 +92,7 @@ class AppProvider extends ChangeNotifier {
   // Initialization & data loading
   // ---------------------------------------------------------------------
   Future<void> _init() async {
+    WidgetsBinding.instance.addObserver(this);
     // 1. Fetch local settings
     try {
       _settings = await DatabaseHelper.instance.getSettings();
@@ -277,6 +279,11 @@ class AppProvider extends ChangeNotifier {
     _runningGameName = game.name;
     _isGameRunning = true;
     notifyListeners();
+
+    // Clear decoded images from memory during gameplay to release all RAM
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+
     try {
       await LauncherService.instance.launchGame(game, _settings);
     } catch (e) {
@@ -397,7 +404,7 @@ class AppProvider extends ChangeNotifier {
   void _startGamepadPolling() {
     _gamepad = Gamepad(0);
     Timer.periodic(const Duration(milliseconds: 16), (timer) {
-      if (_isGameRunning) return;
+      if (!_isAppActive || _isGameRunning) return;
       try {
         _gamepad!.updateState();
         final connected = _gamepad!.isConnected;
@@ -489,7 +496,14 @@ class AppProvider extends ChangeNotifier {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    _isAppActive = state == AppLifecycleState.resumed;
+    debugPrint('[Dart] App lifecycle changed: state = $state, _isAppActive = $_isAppActive');
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 }

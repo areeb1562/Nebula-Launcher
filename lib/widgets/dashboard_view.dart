@@ -105,47 +105,50 @@ class _DashboardViewState extends State<DashboardView> {
                 children: [
                   // Ambient Glow & Crisp Wallpaper Background (Cross-fade & Scale-down Zoom)
                   Positioned.fill(
-                    child: Transform.scale(
-                      scale: 1.0,
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 500),
-                        switchInCurve: Curves.easeInOut,
-                        switchOutCurve: Curves.easeInOut,
-                        transitionBuilder: (Widget child, Animation<double> animation) {
-                          final scaleAnimation = Tween<double>(begin: 1.05, end: 1.0).animate(
-                            CurvedAnimation(parent: animation, curve: Curves.easeInOut),
-                          );
-                          return FadeTransition(
-                            opacity: animation,
-                            child: ScaleTransition(
-                              scale: scaleAnimation,
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: Stack(
-                          key: ValueKey<int>(selectedGame.id ?? -1),
-                          children: [
-                            // Blurred backdrop glow
-                            Positioned.fill(
-                              child: ImageFiltered(
-                                imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+                    child: RepaintBoundary(
+                      child: Transform.scale(
+                        scale: 1.0,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 500),
+                          switchInCurve: Curves.easeInOut,
+                          switchOutCurve: Curves.easeInOut,
+                          transitionBuilder: (Widget child, Animation<double> animation) {
+                            final scaleAnimation = Tween<double>(begin: 1.05, end: 1.0).animate(
+                              CurvedAnimation(parent: animation, curve: Curves.easeInOut),
+                            );
+                            return FadeTransition(
+                              opacity: animation,
+                              child: ScaleTransition(
+                                scale: scaleAnimation,
+                                child: child,
+                              ),
+                            );
+                          },
+                          child: Stack(
+                            key: ValueKey<int>(selectedGame.id ?? -1),
+                            children: [
+                              // Blurred backdrop glow (skipped in low performance mode to save GPU)
+                              if (provider.settings['low_performance_mode'] != 'true')
+                                Positioned.fill(
+                                  child: ImageFiltered(
+                                    imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+                                    child: AnimatedOpacity(
+                                      duration: const Duration(milliseconds: 250),
+                                      opacity: isCarouselFocused ? 0.35 : 0.45,
+                                      child: _buildImage(selectedGame.backgroundImage, fit: BoxFit.cover, isWallpaper: true),
+                                    ),
+                                  ),
+                                ),
+                              // Sharp front-facing hero image
+                              Positioned.fill(
                                 child: AnimatedOpacity(
                                   duration: const Duration(milliseconds: 250),
-                                  opacity: isCarouselFocused ? 0.35 : 0.45,
-                                  child: _buildImage(selectedGame.backgroundImage, fit: BoxFit.cover),
+                                  opacity: isCarouselFocused ? 0.75 : 0.95,
+                                  child: _buildImage(selectedGame.backgroundImage, fit: BoxFit.cover, alignment: Alignment.topCenter, isWallpaper: true),
                                 ),
                               ),
-                            ),
-                            // Sharp front-facing hero image
-                            Positioned.fill(
-                              child: AnimatedOpacity(
-                                duration: const Duration(milliseconds: 250),
-                                opacity: isCarouselFocused ? 0.75 : 0.95,
-                                child: _buildImage(selectedGame.backgroundImage, fit: BoxFit.cover, alignment: Alignment.topCenter),
-                              ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -192,114 +195,116 @@ class _DashboardViewState extends State<DashboardView> {
                     bottom: 48,
                     left: 56,
                     right: 56,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        // Game Logo or Text Header (Fade & Slide-up Reveal)
-                        SizedBox(
-                          height: 96,
-                          child: AnimatedSwitcher(
-                            duration: const Duration(milliseconds: 250),
-                            layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) {
-                              return Stack(
+                    child: RepaintBoundary(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          // Game Logo or Text Header (Fade & Slide-up Reveal)
+                          SizedBox(
+                            height: 96,
+                            child: AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 250),
+                              layoutBuilder: (Widget? currentChild, List<Widget> previousChildren) {
+                                return Stack(
+                                  alignment: Alignment.centerLeft,
+                                  children: <Widget>[
+                                    ...previousChildren,
+                                    if (currentChild != null) currentChild,
+                                  ],
+                                );
+                              },
+                              switchInCurve: Curves.easeOutCubic,
+                              switchOutCurve: Curves.easeInCubic,
+                              transitionBuilder: (child, animation) {
+                                final offsetAnimation = Tween<Offset>(
+                                  begin: const Offset(0.0, 0.2),
+                                  end: Offset.zero,
+                                ).animate(animation);
+
+                                return FadeTransition(
+                                  opacity: animation,
+                                  child: SlideTransition(
+                                    position: offsetAnimation,
+                                    child: child,
+                                  ),
+                                );
+                              },
+                              child: Align(
+                                key: ValueKey<String>('logo-${selectedGame.id}'),
                                 alignment: Alignment.centerLeft,
-                                children: <Widget>[
-                                  ...previousChildren,
-                                  if (currentChild != null) currentChild,
-                                ],
-                              );
-                            },
-                            switchInCurve: Curves.easeOutCubic,
-                            switchOutCurve: Curves.easeInCubic,
-                            transitionBuilder: (child, animation) {
-                              final offsetAnimation = Tween<Offset>(
-                                begin: const Offset(0.0, 0.2),
-                                end: Offset.zero,
-                              ).animate(animation);
-
-                              return FadeTransition(
-                                opacity: animation,
-                                child: SlideTransition(
-                                  position: offsetAnimation,
-                                  child: child,
-                                ),
-                              );
-                            },
-                            child: Align(
-                              key: ValueKey<String>('logo-${selectedGame.id}'),
-                              alignment: Alignment.centerLeft,
-                              child: SizedBox(
-                                height: 96,
-                                child: selectedGame.logoImage.isNotEmpty
-                                    ? _buildImage(
-                                        selectedGame.logoImage,
-                                        fit: BoxFit.contain,
-                                        alignment: Alignment.centerLeft,
-                                      )
-                                    : Text(
-                                        selectedGame.name.toUpperCase(),
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 36,
-                                          fontWeight: FontWeight.w900,
-                                          letterSpacing: 2.0,
+                                child: SizedBox(
+                                  height: 96,
+                                  child: selectedGame.logoImage.isNotEmpty
+                                      ? _buildImage(
+                                          selectedGame.logoImage,
+                                          fit: BoxFit.contain,
+                                          alignment: Alignment.centerLeft,
+                                        )
+                                      : Text(
+                                          selectedGame.name.toUpperCase(),
+                                          style: const TextStyle(
+                                            color: Colors.white,
+                                            fontSize: 36,
+                                            fontWeight: FontWeight.w900,
+                                            letterSpacing: 2.0,
+                                          ),
                                         ),
-                                      ),
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 12),
+                          const SizedBox(height: 12),
 
-                        // Description (Fade & Reveal)
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 400),
-                          child: Container(
-                            key: ValueKey<String>('desc-${selectedGame.id}'),
-                            height: 40,
-                            width: MediaQuery.of(context).size.width * 0.4,
-                            alignment: Alignment.topLeft,
-                            child: Text(
-                              selectedGame.description.isNotEmpty
-                                  ? selectedGame.description
-                                  : 'No description provided.',
-                              maxLines: 2,
-                              textAlign: TextAlign.start,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xFFB4C6EF),
-                                fontSize: 13,
-                                height: 1.4,
+                          // Description (Fade & Reveal)
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 400),
+                            child: Container(
+                              key: ValueKey<String>('desc-${selectedGame.id}'),
+                              height: 40,
+                              width: MediaQuery.of(context).size.width * 0.4,
+                              alignment: Alignment.topLeft,
+                              child: Text(
+                                selectedGame.description.isNotEmpty
+                                    ? selectedGame.description
+                                    : 'No description provided.',
+                                maxLines: 2,
+                                textAlign: TextAlign.start,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFFB4C6EF),
+                                  fontSize: 13,
+                                  height: 1.4,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 16),
+                          const SizedBox(height: 16),
 
-                        // Hero Buttons
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.start,
-                          children: [
-                            // Play Button
-                            _buildButton(
-                              label: 'PLAY',
-                              icon: Icons.play_arrow,
-                              isFocused: provider.focusedElement == 'play-btn',
-                              onTap: () => provider.playGame(selectedGame),
-                            ),
-                            const SizedBox(width: 16),
-                            // More Info Button
-                            _buildButton(
-                              label: 'MORE INFO',
-                              icon: Icons.info_outline,
-                              isFocused: provider.focusedElement == 'info-btn',
-                              backgroundColor: const Color(0xCC181D26),
-                              onTap: () => provider.setSelectedGameForEdit(selectedGame),
-                            ),
-                          ],
-                        ),
-                      ],
+                          // Hero Buttons
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.start,
+                            children: [
+                              // Play Button
+                              _buildButton(
+                                label: 'PLAY',
+                                icon: Icons.play_arrow,
+                                isFocused: provider.focusedElement == 'play-btn',
+                                onTap: () => provider.playGame(selectedGame),
+                              ),
+                              const SizedBox(width: 16),
+                              // More Info Button
+                              _buildButton(
+                                label: 'MORE INFO',
+                                icon: Icons.info_outline,
+                                isFocused: provider.focusedElement == 'info-btn',
+                                backgroundColor: const Color(0xCC181D26),
+                                onTap: () => provider.setSelectedGameForEdit(selectedGame),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],
@@ -351,66 +356,69 @@ class _DashboardViewState extends State<DashboardView> {
                               }
                               return false;
                             },
-                            child: ListView.builder(
-                              controller: _scrollController,
-                              scrollDirection: Axis.horizontal,
-                              padding: const EdgeInsets.symmetric(horizontal: sidePadding),
-                              itemCount: games.length,
-                              itemBuilder: (context, i) {
-                                final game = games[i];
-                                final isSelected = selectedIdx == i;
-                                final isCarouselFocused = provider.focusedElement == 'carousel';
+                            child: RepaintBoundary(
+                              child: ListView.builder(
+                                controller: _scrollController,
+                                scrollDirection: Axis.horizontal,
+                                padding: const EdgeInsets.symmetric(horizontal: sidePadding),
+                                itemCount: games.length,
+                                itemBuilder: (context, i) {
+                                  final game = games[i];
+                                  final isSelected = selectedIdx == i;
+                                  final isCarouselFocused = provider.focusedElement == 'carousel';
+                                  final isLowPerf = provider.settings['low_performance_mode'] == 'true';
 
-                                return Center(
-                                  child: MouseRegion(
-                                    cursor: SystemMouseCursors.click,
-                                    child: GestureDetector(
-                                      onTap: () {
-                                        provider.setSelectedGameIdx(i);
-                                        provider.setFocusedElement('carousel');
-                                      },
-                                      child: AnimatedScale(
-                                        scale: isSelected
-                                            ? (isCarouselFocused ? 1.08 : 1.05)
-                                            : 0.95,
-                                        duration: const Duration(milliseconds: 200),
-                                        curve: Curves.easeOut,
-                                        child: Container(
-                                          margin: const EdgeInsets.only(right: cardSpacing),
-                                          decoration: BoxDecoration(
-                                            borderRadius: BorderRadius.circular(10),
-                                            boxShadow: isSelected
-                                                ? [
-                                                    BoxShadow(
-                                                      color: isCarouselFocused
-                                                          ? const Color(0xFF3B82F6).withOpacity(0.6)
-                                                          : Colors.white.withOpacity(0.2),
-                                                      blurRadius: isCarouselFocused ? 25 : 15,
-                                                      spreadRadius: isCarouselFocused ? 2 : 1,
-                                                    )
-                                                  ]
-                                                : [],
-                                          ),
-                                          child: AnimatedContainer(
-                                            duration: const Duration(milliseconds: 200),
-                                            width: cardWidth,
-                                            height: cardHeight,
+                                  return Center(
+                                    child: MouseRegion(
+                                      cursor: SystemMouseCursors.click,
+                                      child: GestureDetector(
+                                        onTap: () {
+                                          provider.setSelectedGameIdx(i);
+                                          provider.setFocusedElement('carousel');
+                                        },
+                                        child: AnimatedScale(
+                                          scale: isSelected
+                                              ? (isCarouselFocused ? 1.08 : 1.05)
+                                              : 0.95,
+                                          duration: const Duration(milliseconds: 200),
+                                          curve: Curves.easeOut,
+                                          child: Container(
+                                            margin: const EdgeInsets.only(right: cardSpacing),
                                             decoration: BoxDecoration(
                                               borderRadius: BorderRadius.circular(10),
+                                              boxShadow: isSelected
+                                                  ? [
+                                                      BoxShadow(
+                                                        color: isCarouselFocused
+                                                            ? const Color(0xFF3B82F6).withOpacity(0.6)
+                                                            : Colors.white.withOpacity(0.2),
+                                                        blurRadius: isCarouselFocused ? 25 : 15,
+                                                        spreadRadius: isCarouselFocused ? 2 : 1,
+                                                      )
+                                                    ]
+                                                  : [],
                                             ),
-                                            clipBehavior: Clip.antiAlias,
-                                            child: AnimatedOpacity(
-                                              opacity: isSelected ? 1.0 : 0.6,
+                                            child: AnimatedContainer(
                                               duration: const Duration(milliseconds: 200),
-                                              child: _buildCardContent(game),
+                                              width: cardWidth,
+                                              height: cardHeight,
+                                              decoration: BoxDecoration(
+                                                borderRadius: BorderRadius.circular(10),
+                                              ),
+                                              clipBehavior: Clip.antiAlias,
+                                              child: AnimatedOpacity(
+                                                opacity: isSelected ? 1.0 : 0.6,
+                                                duration: const Duration(milliseconds: 200),
+                                                child: _buildCardContent(game, isLowPerf),
+                                              ),
                                             ),
                                           ),
                                         ),
                                       ),
                                     ),
-                                  ),
-                                );
-                              },
+                                  );
+                                },
+                              ),
                             ),
                           ),
                         ),
@@ -535,7 +543,7 @@ class _DashboardViewState extends State<DashboardView> {
     );
   }
 
-  Widget _buildCardContent(Game game) {
+  Widget _buildCardContent(Game game, bool isLowPerf) {
     final path = game.cardImage;
     if (path.isNotEmpty && !path.endsWith('.svg')) {
       return NebulaImage(
@@ -581,7 +589,7 @@ class _DashboardViewState extends State<DashboardView> {
     );
   }
 
-  Widget _buildImage(String path, {required BoxFit fit, Alignment alignment = Alignment.center}) {
+  Widget _buildImage(String path, {required BoxFit fit, Alignment alignment = Alignment.center, bool isWallpaper = false}) {
     return NebulaImage(
       path,
       fit: fit,

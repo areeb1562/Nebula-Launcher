@@ -7,12 +7,16 @@ class NebulaImage extends StatelessWidget {
   final String path;
   final BoxFit fit;
   final Alignment alignment;
+  final int? cacheWidth;
+  final int? cacheHeight;
 
   const NebulaImage(
     this.path, {
     super.key,
     required this.fit,
     this.alignment = Alignment.center,
+    this.cacheWidth,
+    this.cacheHeight,
   });
 
   @override
@@ -34,6 +38,8 @@ class NebulaImage extends StatelessWidget {
         fit: fit,
         alignment: alignment,
         gaplessPlayback: true,
+        cacheWidth: cacheWidth,
+        cacheHeight: cacheHeight,
       );
     }
 
@@ -44,6 +50,8 @@ class NebulaImage extends StatelessWidget {
         fit: fit,
         alignment: alignment,
         gaplessPlayback: true,
+        cacheWidth: cacheWidth,
+        cacheHeight: cacheHeight,
       );
     }
 

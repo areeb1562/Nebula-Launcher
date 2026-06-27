@@ -80,8 +80,10 @@ class _GameDrawerState extends State<GameDrawer> {
 
   Future<String> _copyFileToLocalFolder(String sourcePath, String folderName) async {
     try {
-      final exeDir = p.dirname(Platform.resolvedExecutable);
-      final targetFolder = Directory(p.join(exeDir, 'assets', folderName));
+      final baseDir = PathResolver.appSupportDir.isNotEmpty
+          ? PathResolver.appSupportDir
+          : p.dirname(Platform.resolvedExecutable);
+      final targetFolder = Directory(p.join(baseDir, 'assets', folderName));
 
       if (!targetFolder.existsSync()) {
         targetFolder.createSync(recursive: true);

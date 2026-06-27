@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
 import '../widgets/nebula_image.dart';
+import '../services/path_resolver.dart';
 
 class ProfileDrawer extends StatefulWidget {
   const ProfileDrawer({super.key});
@@ -36,8 +37,10 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
     final result = await FilePicker.pickFiles(type: FileType.image);
     if (result != null && result.files.single.path != null) {
       try {
-        final exeDir = p.dirname(Platform.resolvedExecutable);
-        final targetFolder = Directory(p.join(exeDir, 'assets', 'avatars'));
+        final baseDir = PathResolver.appSupportDir.isNotEmpty
+            ? PathResolver.appSupportDir
+            : p.dirname(Platform.resolvedExecutable);
+        final targetFolder = Directory(p.join(baseDir, 'assets', 'avatars'));
         if (!targetFolder.existsSync()) {
           targetFolder.createSync(recursive: true);
         }
@@ -224,6 +227,34 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
                   } catch (e) {
                     debugPrint('Failed to set fullscreen: $e');
                   }
+                },
+                activeColor: Colors.blue,
+                contentPadding: EdgeInsets.zero,
+              ),
+              const SizedBox(height: 4),
+
+              // Low Performance Mode Toggle
+              SwitchListTile(
+                title: const Text(
+                  'LOW-PERFORMANCE MODE',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.0,
+                    color: Colors.white,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Reduces RAM and GPU usage by disabling heavy blurs and downscaling images.',
+                  style: TextStyle(
+                    fontSize: 9,
+                    color: Color(0xFF64748B),
+                  ),
+                ),
+                value: provider.settings['low_performance_mode'] == 'true',
+                onChanged: (bool value) async {
+                  provider.playSound('select');
+                  await provider.updateSetting('low_performance_mode', value ? 'true' : 'false');
                 },
                 activeColor: Colors.blue,
                 contentPadding: EdgeInsets.zero,
