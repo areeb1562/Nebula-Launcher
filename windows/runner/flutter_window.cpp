@@ -6,6 +6,9 @@
 #include <mmsystem.h>
 #include <iostream>
 #include <thread>
+#include <psapi.h>
+
+#pragma comment(lib, "psapi.lib")
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -39,9 +42,8 @@ bool FlutterWindow::OnCreate() {
   std::cout << "[C++] Sound buffers initialized. Sizes: navigate=" << navigate_sound_.size()
             << ", select=" << select_sound_.size() << ", back=" << back_sound_.size() << std::endl;
 
-  // Pre-warm the Win32 audio subsystem with a tiny silent sound
-  std::vector<char> silence = GenerateSilenceSound();
-  PlaySoundA(reinterpret_cast<LPCSTR>(silence.data()), NULL, SND_MEMORY | SND_NODEFAULT);
+  // Initialize the audio mixing system
+  audio_system_.Initialize();
 
   window_channel_ = std::make_unique<flutter::MethodChannel<>>(
       flutter_controller_->engine()->messenger(),
@@ -68,6 +70,21 @@ bool FlutterWindow::OnCreate() {
           } else {
             result->Error("BAD_ARGS", "Expected a string argument.");
           }
+        } else if (call.method_name() == "minimize") {
+          HWND hwnd = this->GetHandle();
+          if (hwnd) {
+            ShowWindow(hwnd, SW_MINIMIZE);
+            // Push active physical memory of the process to the standby or page file list
+            EmptyWorkingSet(GetCurrentProcess());
+          }
+          result->Success();
+        } else if (call.method_name() == "restore") {
+          HWND hwnd = this->GetHandle();
+          if (hwnd) {
+            ShowWindow(hwnd, SW_RESTORE);
+            SetForegroundWindow(hwnd);
+          }
+          result->Success();
         } else {
           result->NotImplemented();
         }
@@ -86,6 +103,8 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  audio_system_.Shutdown();
+
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -118,7 +137,7 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
 std::vector<char> FlutterWindow::GenerateNavigateSound() {
   uint32_t sampleRate = 44100;
-  double duration = 0.05; // 50 ms
+  double duration = 0.04; // 40 ms
   uint32_t numSamples = static_cast<uint32_t>(std::round(sampleRate * duration));
   uint32_t dataSize = numSamples * sizeof(int16_t);
 
@@ -132,59 +151,14 @@ std::vector<char> FlutterWindow::GenerateNavigateSound() {
   int16_t* samples = reinterpret_cast<int16_t*>(buffer.data() + sizeof(WavHeader));
   for (uint32_t i = 0; i < numSamples; ++i) {
     double t = static_cast<double>(i) / sampleRate;
-    double envelope = std::exp(-120.0 * t);
-    double signal = std::sin(2.0 * 3.14159265 * 850.0 * t) * envelope;
-    samples[i] = static_cast<int16_t>(signal * 14000.0);
-  }
-  return buffer;
-}
-
-std::vector<char> FlutterWindow::GenerateSelectSound() {
-  uint32_t sampleRate = 44100;
-  double duration = 0.35; // 350 ms
-  uint32_t numSamples = static_cast<uint32_t>(std::round(sampleRate * duration));
-  uint32_t dataSize = numSamples * sizeof(int16_t);
-
-  WavHeader header{};
-  header.chunkSize = 36 + dataSize;
-  header.subchunk2Size = dataSize;
-
-  std::vector<char> buffer(sizeof(WavHeader) + dataSize);
-  std::memcpy(buffer.data(), &header, sizeof(WavHeader));
-
-  int16_t* samples = reinterpret_cast<int16_t*>(buffer.data() + sizeof(WavHeader));
-  for (uint32_t i = 0; i < numSamples; ++i) {
-    double t = static_cast<double>(i) / sampleRate;
-    double envelope = std::exp(-12.0 * t);
-    // PlayStation dual-tone warm chime (C5 + E5 + G5 major chord)
-    double s1 = std::sin(2.0 * 3.14159265 * 523.25 * t);
-    double s2 = std::sin(2.0 * 3.14159265 * 659.25 * t);
-    double s3 = std::sin(2.0 * 3.14159265 * 783.99 * t);
-    double signal = (s1 + 0.6 * s2 + 0.4 * s3) / 2.0 * envelope;
-    samples[i] = static_cast<int16_t>(signal * 22000.0);
-  }
-  return buffer;
-}
-
-std::vector<char> FlutterWindow::GenerateBackSound() {
-  uint32_t sampleRate = 44100;
-  double duration = 0.18; // 180 ms
-  uint32_t numSamples = static_cast<uint32_t>(std::round(sampleRate * duration));
-  uint32_t dataSize = numSamples * sizeof(int16_t);
-
-  WavHeader header{};
-  header.chunkSize = 36 + dataSize;
-  header.subchunk2Size = dataSize;
-
-  std::vector<char> buffer(sizeof(WavHeader) + dataSize);
-  std::memcpy(buffer.data(), &header, sizeof(WavHeader));
-
-  int16_t* samples = reinterpret_cast<int16_t*>(buffer.data() + sizeof(WavHeader));
-  for (uint32_t i = 0; i < numSamples; ++i) {
-    double t = static_cast<double>(i) / sampleRate;
-    double envelope = std::exp(-18.0 * t);
-    double signal = std::sin(2.0 * 3.14159265 * 380.0 * t) * envelope;
-    samples[i] = static_cast<int16_t>(signal * 18000.0);
+    double envelope = std::exp(-150.0 * t); // Decays faster
+    double signal = std::sin(2.0 * 3.14159265 * 800.0 * t) * envelope;
+    
+    double val = signal * 14000.0;
+    if (val > 32767.0) val = 32767.0;
+    if (val < -32768.0) val = -32768.0;
+    
+    samples[i] = static_cast<int16_t>(val);
   }
   return buffer;
 }
@@ -215,9 +189,62 @@ void FlutterWindow::PlaySystemSound(const std::string& name) {
   }
 
   if (sound_buffer && !sound_buffer->empty()) {
-    std::vector<char> sound_data = *sound_buffer;
-    std::thread([sound_data]() {
-      PlaySoundA(reinterpret_cast<LPCSTR>(sound_data.data()), NULL, SND_MEMORY | SND_NODEFAULT);
-    }).detach();
+    audio_system_.Play(*sound_buffer);
   }
+}
+
+std::vector<char> FlutterWindow::GenerateSelectSound() {
+  uint32_t sampleRate = 44100;
+  double duration = 0.05; // 50 ms
+  uint32_t numSamples = static_cast<uint32_t>(std::round(sampleRate * duration));
+  uint32_t dataSize = numSamples * sizeof(int16_t);
+
+  WavHeader header{};
+  header.chunkSize = 36 + dataSize;
+  header.subchunk2Size = dataSize;
+
+  std::vector<char> buffer(sizeof(WavHeader) + dataSize);
+  std::memcpy(buffer.data(), &header, sizeof(WavHeader));
+
+  int16_t* samples = reinterpret_cast<int16_t*>(buffer.data() + sizeof(WavHeader));
+  for (uint32_t i = 0; i < numSamples; ++i) {
+    double t = static_cast<double>(i) / sampleRate;
+    double envelope = std::exp(-130.0 * t); // Snappy decay
+    double signal = std::sin(2.0 * 3.14159265 * 1000.0 * t) * envelope;
+    
+    double val = signal * 15000.0;
+    if (val > 32767.0) val = 32767.0;
+    if (val < -32768.0) val = -32768.0;
+    
+    samples[i] = static_cast<int16_t>(val);
+  }
+  return buffer;
+}
+
+std::vector<char> FlutterWindow::GenerateBackSound() {
+  uint32_t sampleRate = 44100;
+  double duration = 0.06; // 60 ms
+  uint32_t numSamples = static_cast<uint32_t>(std::round(sampleRate * duration));
+  uint32_t dataSize = numSamples * sizeof(int16_t);
+
+  WavHeader header{};
+  header.chunkSize = 36 + dataSize;
+  header.subchunk2Size = dataSize;
+
+  std::vector<char> buffer(sizeof(WavHeader) + dataSize);
+  std::memcpy(buffer.data(), &header, sizeof(WavHeader));
+
+  int16_t* samples = reinterpret_cast<int16_t*>(buffer.data() + sizeof(WavHeader));
+  for (uint32_t i = 0; i < numSamples; ++i) {
+    double t = static_cast<double>(i) / sampleRate;
+    double envelope = std::exp(-110.0 * t); // Snappy decay
+    double signal = std::sin(2.0 * 3.14159265 * 600.0 * t) * envelope;
+    
+    double val = signal * 14000.0;
+    if (val > 32767.0) val = 32767.0;
+    if (val < -32768.0) val = -32768.0;
+    
+    samples[i] = static_cast<int16_t>(val);
+  }
+  return buffer;
 }

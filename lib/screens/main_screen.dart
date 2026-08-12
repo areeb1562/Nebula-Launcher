@@ -9,6 +9,7 @@ import '../widgets/library_view.dart';
 import '../widgets/game_drawer.dart';
 import '../widgets/add_game_modal.dart';
 import '../widgets/profile_drawer.dart';
+import '../widgets/boot_splash_screen.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -18,6 +19,8 @@ class MainScreen extends StatefulWidget {
 }
 
 class _MainScreenState extends State<MainScreen> {
+  bool _showBootSplash = true;
+
   @override
   void initState() {
     super.initState();
@@ -38,7 +41,7 @@ class _MainScreenState extends State<MainScreen> {
                           provider.selectedGameForEdit != null ||
                           provider.isAddModalOpen;
 
-    if (isSidebarOpen || provider.isGameRunning) {
+    if (isSidebarOpen || provider.isGameRunning || _showBootSplash) {
       return false; // Let the event propagate to TextFields and buttons
     }
 
@@ -172,6 +175,18 @@ class _MainScreenState extends State<MainScreen> {
                 child: const RepaintBoundary(
                   child: AddGameModal(),
                 ),
+              ),
+            ),
+          
+          // Boot Splash Screen overlay
+          if (_showBootSplash)
+            Positioned.fill(
+              child: BootSplashScreen(
+                onFinished: () {
+                  setState(() {
+                    _showBootSplash = false;
+                  });
+                },
               ),
             ),
         ],

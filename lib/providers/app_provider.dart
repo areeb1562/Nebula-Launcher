@@ -25,6 +25,7 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
   bool _isAddModalOpen = false;
   String _focusedElement = 'carousel'; // carousel, play-btn, info-btn
   int _focusedRowIdx = -1; // -1 = + Add Game row
+  DateTime? _lastNavigateTime;
 
 
 
@@ -541,6 +542,18 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void _playSound(String name) {
+    if (name != 'navigate' && name != 'select' && name != 'back') {
+      return;
+    }
+
+    if (name == 'navigate') {
+      final now = DateTime.now();
+      if (_lastNavigateTime != null && now.difference(_lastNavigateTime!).inMilliseconds < 110) {
+        return;
+      }
+      _lastNavigateTime = now;
+    }
+
     debugPrint('[Dart] _playSound called for: $name');
     try {
       const platform = MethodChannel('com.nebula.launcher/window');
