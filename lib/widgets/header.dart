@@ -50,7 +50,7 @@ class _HeaderState extends State<Header> {
               ),
               const SizedBox(width: 8),
               const Text(
-                'LAUNCHER',
+                '',
                 style: TextStyle(
                   fontFamily: 'Outfit',
                   fontSize: 12,
