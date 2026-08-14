@@ -19,9 +19,11 @@ void main() async {
     debugPrint('Failed to get application support directory: $e');
   }
   
-  // Limit global image cache to conserve RAM (Max 35 images, 40 MB)
-  PaintingBinding.instance.imageCache.maximumSize = 35;
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 40 * 1024 * 1024;
+  // Limit global image cache to conserve RAM (Max 20 images, 25 MB).
+  // Images are decoded at display-pixel size (cacheWidth/cacheHeight hints),
+  // so 25 MB is more than enough to cache everything visible on screen.
+  PaintingBinding.instance.imageCache.maximumSize = 20;
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 25 * 1024 * 1024;
   
   // Trigger DB opening to ensure FFI works and database initializes
   await DatabaseHelper.instance.database;

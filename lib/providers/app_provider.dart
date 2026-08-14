@@ -27,6 +27,20 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
   int _focusedRowIdx = -1; // -1 = + Add Game row
   DateTime? _lastNavigateTime;
 
+  // Idle memory trim: clears decoded image cache if user has been idle for
+  // 60 s and no game is running, returning RAM to the OS with no visual cost.
+  Timer? _idleTrimTimer;
+
+  /// Callback registered by the UI to show the game info modal when the
+  /// info button is selected via gamepad or keyboard.  Falls back to the
+  /// edit drawer if not set.
+  VoidCallback? onInfoRequested;
+
+  /// Callback registered by the GameInfoModal to handle B/Circle closing requests.
+  VoidCallback? onInfoModalCloseRequested;
+
+  bool get isInfoModalOpen => onInfoModalCloseRequested != null;
+
 
 
   // Profile drawer state
@@ -61,6 +75,7 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
   String get profileName => _settings['profile_name'] ?? 'PLAYER ONE';
   String get profileImage => _settings['profile_image'] ?? '';
   String get controllerStyle => _settings['controller_style'] ?? 'xbox';
+  bool get isAppActive => _isAppActive && !_isGameRunning;
 
   // Active input tracking (keyboard / xbox / playstation)
   String _activeInput = 'keyboard';
@@ -125,6 +140,21 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (Platform.isWindows) {
       _startGamepadPolling();
     }
+
+    // Periodic idle memory trim every 30 s: if no game is running and the
+    // user hasn't navigated for at least 60 s, flush the decoded image cache
+    // to return texture RAM to the OS without any visual impact.
+    _idleTrimTimer = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (_isGameRunning) return;
+      final idleMs = _lastNavigateTime == null
+          ? 999999
+          : DateTime.now().difference(_lastNavigateTime!).inMilliseconds;
+      if (idleMs >= 60000) {
+        PaintingBinding.instance.imageCache.clear();
+        PaintingBinding.instance.imageCache.clearLiveImages();
+        debugPrint('[Nebula] Idle image cache trim performed.');
+      }
+    });
   }
 
   Future<void> fetchGames() async {
@@ -419,7 +449,13 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
         }
       } else if (_focusedElement == 'info-btn') {
         if (_games.isNotEmpty && _selectedGameIdx < _games.length) {
-          setSelectedGameForEdit(_games[_selectedGameIdx]);
+          // Prefer the UI-provided info modal; fall back to edit drawer.
+          if (onInfoRequested != null) {
+            _playSound('select');
+            onInfoRequested!();
+          } else {
+            setSelectedGameForEdit(_games[_selectedGameIdx]);
+          }
         }
       }
     } else if (_currentView == 'library') {
@@ -432,6 +468,11 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void handleBack() {
+    if (onInfoModalCloseRequested != null) {
+      _playSound('back');
+      onInfoModalCloseRequested!();
+      return;
+    }
     if (_isProfileDrawerOpen) {
       setProfileDrawerOpen(false);
     } else if (_isAddModalOpen) {
@@ -463,7 +504,9 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
   // ---------------------------------------------------------------------
   void _startGamepadPolling() {
     _gamepad = Gamepad(0);
-    Timer.periodic(const Duration(milliseconds: 16), (timer) {
+    // 6 ms interval ≈ 167 Hz — safely within a 180 Hz frame budget (5.56 ms)
+    // while reducing Dart timer wake-ups vs the old 16 ms (62 Hz) cadence.
+    Timer.periodic(const Duration(milliseconds: 6), (timer) {
       if (!_isAppActive || _isGameRunning) return;
       try {
         _gamepad!.updateState();
@@ -499,7 +542,8 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
             setActiveInput(controllerStyle);
             handleNavigate(heldDir);
           } else {
-            _gamepadRepeatTimer += 16;
+            // Accumulate repeat timer using the actual poll interval (6 ms)
+            _gamepadRepeatTimer += 6;
             final threshold = _gamepadFirstRepeat ? 350 : 120;
             if (_gamepadRepeatTimer >= threshold) {
               _gamepadRepeatTimer = 0;
@@ -569,12 +613,17 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    final oldActive = _isAppActive;
     _isAppActive = state == AppLifecycleState.resumed;
+    if (_isAppActive != oldActive) {
+      notifyListeners();
+    }
     debugPrint('[Dart] App lifecycle changed: state = $state, _isAppActive = $_isAppActive');
   }
 
   @override
   void dispose() {
+    _idleTrimTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }

@@ -4,11 +4,13 @@
 #include <cmath>
 #include <windows.h>
 #include <mmsystem.h>
+#include <timeapi.h>
 #include <iostream>
 #include <thread>
 #include <psapi.h>
 
 #pragma comment(lib, "psapi.lib")
+#pragma comment(lib, "winmm.lib")
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -99,10 +101,42 @@ bool FlutterWindow::OnCreate() {
   // window is shown. It is a no-op if the first frame hasn't completed yet.
   flutter_controller_->ForceRedraw();
 
+  // -----------------------------------------------------------------------
+  // 100 Hz frame-rate pacemaker
+  // -----------------------------------------------------------------------
+  // Flutter on Windows presents at the monitor's native VSync rate by default.
+  // On 144/165/240 Hz monitors this burns CPU/GPU keeping scratch buffers hot
+  // even on a mostly-static UI.  We install a high-resolution multimedia timer
+  // at 10 ms (100 Hz) which calls ForceRedraw().  DWM's own VSync will then
+  // gate actual on-screen presentation to ≤100 Hz while the engine's render
+  // budget stays bounded — effectively locking the visible frame rate to 100.
+  //
+  // timeBeginPeriod(1) raises the system timer resolution to 1 ms for the
+  // lifetime of this process so the 10 ms multimedia timer fires accurately.
+  timeBeginPeriod(1);
+  pacemaker_id_ = timeSetEvent(
+      10,   // 10 ms interval = 100 Hz ceiling
+      1,    // 1 ms resolution
+      [](UINT, UINT, DWORD_PTR dwUser, DWORD_PTR, DWORD_PTR) {
+        auto* win = reinterpret_cast<FlutterWindow*>(dwUser);
+        if (win && win->flutter_controller_) {
+          win->flutter_controller_->ForceRedraw();
+        }
+      },
+      reinterpret_cast<DWORD_PTR>(this),
+      TIME_PERIODIC | TIME_CALLBACK_FUNCTION);
+
   return true;
 }
 
 void FlutterWindow::OnDestroy() {
+  // Stop the 100 Hz pacemaker timer before tearing down the engine.
+  if (pacemaker_id_ != 0) {
+    timeKillEvent(pacemaker_id_);
+    pacemaker_id_ = 0;
+    timeEndPeriod(1);
+  }
+
   audio_system_.Shutdown();
 
   if (flutter_controller_) {

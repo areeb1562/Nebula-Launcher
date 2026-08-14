@@ -20,6 +20,18 @@ class FlutterWindow : public Win32Window {
   explicit FlutterWindow(const flutter::DartProject& project);
   virtual ~FlutterWindow();
 
+  // Called by the 100 Hz pacemaker timer to request a new frame from the engine.
+  void ForceEngineRedraw() {
+    if (flutter_controller_) {
+      flutter_controller_->ForceRedraw();
+    }
+  }
+
+  // Public helper to request engine redraw.
+  void ForceRedraw() {
+    ForceEngineRedraw();
+  }
+
  protected:
   // Win32Window:
   bool OnCreate() override;
@@ -36,6 +48,9 @@ class FlutterWindow : public Win32Window {
 
   // Method channel for window management.
   std::unique_ptr<flutter::MethodChannel<>> window_channel_;
+
+  // 100 Hz frame-rate pacemaker timer handle.
+  MMRESULT pacemaker_id_ = 0;
 
 #pragma pack(push, 1)
   struct WavHeader {

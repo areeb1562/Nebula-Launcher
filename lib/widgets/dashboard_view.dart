@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../providers/app_provider.dart';
 import '../models/game.dart';
 import '../widgets/nebula_image.dart';
+import '../widgets/game_info_modal.dart';
 
 class DashboardView extends StatefulWidget {
   const DashboardView({super.key});
@@ -15,6 +16,20 @@ class DashboardView extends StatefulWidget {
 class _DashboardViewState extends State<DashboardView> {
   late final ScrollController _scrollController;
   bool _isUserScrolling = false;
+
+  void _showInfoModal(BuildContext context, AppProvider provider, Game game) {
+    provider.playSound('select');
+    showDialog(
+      context: context,
+      barrierColor: Colors.transparent,
+      barrierDismissible: true,
+      builder: (_) => GameInfoModal(
+        game: game,
+        onPlay: () => provider.playGame(game),
+        onEdit: () => provider.setSelectedGameForEdit(game),
+      ),
+    );
+  }
 
   @override
   void initState() {
@@ -127,15 +142,19 @@ class _DashboardViewState extends State<DashboardView> {
                           child: Stack(
                             key: ValueKey<int>(selectedGame.id ?? -1),
                             children: [
-                              // Blurred backdrop glow (skipped in low performance mode to save GPU)
+                              // Blurred backdrop glow — isolated in a RepaintBoundary so it only
+                              // re-rasterises when the selected game changes, not on every input event.
+                              // (Skipped entirely in low-performance mode to save GPU.)
                               if (provider.settings['low_performance_mode'] != 'true')
                                 Positioned.fill(
-                                  child: ImageFiltered(
-                                    imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
-                                    child: AnimatedOpacity(
-                                      duration: const Duration(milliseconds: 250),
-                                      opacity: isCarouselFocused ? 0.35 : 0.45,
-                                      child: _buildImage(selectedGame.backgroundImage, fit: BoxFit.cover, isWallpaper: true),
+                                  child: RepaintBoundary(
+                                    child: ImageFiltered(
+                                      imageFilter: ImageFilter.blur(sigmaX: 40, sigmaY: 40),
+                                      child: AnimatedOpacity(
+                                        duration: const Duration(milliseconds: 250),
+                                        opacity: isCarouselFocused ? 0.35 : 0.45,
+                                        child: _buildImage(selectedGame.backgroundImage, fit: BoxFit.cover, isWallpaper: true),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -299,7 +318,7 @@ class _DashboardViewState extends State<DashboardView> {
                                 icon: Icons.info_outline,
                                 isFocused: provider.focusedElement == 'info-btn',
                                 backgroundColor: const Color(0xCC181D26),
-                                onTap: () => provider.setSelectedGameForEdit(selectedGame),
+                                onTap: () => _showInfoModal(context, provider, selectedGame),
                               ),
                             ],
                           ),

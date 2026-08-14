@@ -10,6 +10,7 @@ import '../widgets/game_drawer.dart';
 import '../widgets/add_game_modal.dart';
 import '../widgets/profile_drawer.dart';
 import '../widgets/boot_splash_screen.dart';
+import '../widgets/game_info_modal.dart';
 
 class MainScreen extends StatefulWidget {
   const MainScreen({super.key});
@@ -33,13 +34,29 @@ class _MainScreenState extends State<MainScreen> {
     super.dispose();
   }
 
+  /// Shows the [GameInfoModal] for [game] using a transparent dialog overlay.
+  void _showInfoModal(AppProvider provider, game) {
+    provider.playSound('select');
+    showDialog(
+      context: context,
+      barrierColor: Colors.transparent,
+      barrierDismissible: true,
+      builder: (_) => GameInfoModal(
+        game: game,
+        onPlay: () => provider.playGame(game),
+        onEdit: () => provider.setSelectedGameForEdit(game),
+      ),
+    );
+  }
+
   bool _handleKeyEvent(KeyEvent event) {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
 
     final provider = Provider.of<AppProvider>(context, listen: false);
     final isSidebarOpen = provider.isProfileDrawerOpen ||
                           provider.selectedGameForEdit != null ||
-                          provider.isAddModalOpen;
+                          provider.isAddModalOpen ||
+                          provider.isInfoModalOpen;
 
     if (isSidebarOpen || provider.isGameRunning || _showBootSplash) {
       return false; // Let the event propagate to TextFields and buttons
@@ -71,7 +88,15 @@ class _MainScreenState extends State<MainScreen> {
       provider.handleNavigate('right');
       return true;
     } else if (key == LogicalKeyboardKey.enter) {
-      provider.handleSelect();
+      // When the info button is focused on the dashboard, show the info modal
+      // instead of the edit drawer.
+      if (provider.currentView == 'dashboard' &&
+          provider.focusedElement == 'info-btn' &&
+          provider.games.isNotEmpty) {
+        _showInfoModal(provider, provider.games[provider.selectedGameIdx]);
+      } else {
+        provider.handleSelect();
+      }
       return true;
     } else if (key == LogicalKeyboardKey.escape) {
       provider.handleBack();
@@ -88,6 +113,13 @@ class _MainScreenState extends State<MainScreen> {
   Widget build(BuildContext context) {
     final provider = Provider.of<AppProvider>(context);
     final isEditDrawerOpen = provider.selectedGameForEdit != null;
+
+    // Register the info modal callback so gamepad/keyboard can also trigger it.
+    provider.onInfoRequested = () {
+      if (provider.games.isNotEmpty) {
+        _showInfoModal(provider, provider.games[provider.selectedGameIdx]);
+      }
+    };
 
     return Scaffold(
       body: Stack(
