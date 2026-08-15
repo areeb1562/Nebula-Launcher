@@ -21,6 +21,7 @@ class MainScreen extends StatefulWidget {
 
 class _MainScreenState extends State<MainScreen> {
   bool _showBootSplash = true;
+  bool _profileDrawerHasOpened = false;
 
   @override
   void initState() {
@@ -53,17 +54,31 @@ class _MainScreenState extends State<MainScreen> {
     if (event is! KeyDownEvent && event is! KeyRepeatEvent) return false;
 
     final provider = Provider.of<AppProvider>(context, listen: false);
+
+    // Always intercept Escape to go back / close sidebar/modal
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.escape) {
+      if (!provider.isGameRunning && !_showBootSplash) {
+        provider.handleBack();
+        return true;
+      }
+    }
+
     final isSidebarOpen = provider.isProfileDrawerOpen ||
                           provider.selectedGameForEdit != null ||
                           provider.isAddModalOpen ||
                           provider.isInfoModalOpen;
+
+    if (key == LogicalKeyboardKey.keyP && !isSidebarOpen && !provider.isGameRunning && !_showBootSplash) {
+      provider.setProfileDrawerOpen(true);
+      return true;
+    }
 
     if (isSidebarOpen || provider.isGameRunning || _showBootSplash) {
       return false; // Let the event propagate to TextFields and buttons
     }
 
     provider.setActiveInput('keyboard');
-    final key = event.logicalKey;
     if (key == LogicalKeyboardKey.f11) {
       final isFullscreen = provider.settings['fullscreen_mode'] == 'true';
       final newFullscreen = !isFullscreen;
@@ -94,6 +109,8 @@ class _MainScreenState extends State<MainScreen> {
           provider.focusedElement == 'info-btn' &&
           provider.games.isNotEmpty) {
         _showInfoModal(provider, provider.games[provider.selectedGameIdx]);
+      } else if (provider.currentView == 'library' && provider.activeDropdownIdx != -1) {
+        provider.triggerDropdownAction(context);
       } else {
         provider.handleSelect();
       }
@@ -114,6 +131,10 @@ class _MainScreenState extends State<MainScreen> {
     final provider = Provider.of<AppProvider>(context);
     final isEditDrawerOpen = provider.selectedGameForEdit != null;
 
+    if (provider.isProfileDrawerOpen && !_profileDrawerHasOpened) {
+      _profileDrawerHasOpened = true;
+    }
+
     // Register the info modal callback so gamepad/keyboard can also trigger it.
     provider.onInfoRequested = () {
       if (provider.games.isNotEmpty) {
@@ -121,107 +142,125 @@ class _MainScreenState extends State<MainScreen> {
       }
     };
 
-    return Scaffold(
-      body: Stack(
-        children: [
-          // Main views row
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Inner view container (shrinks when drawer opens)
-              Expanded(
-                child: Stack(
-                  children: [
-                    // Active view (Dashboard / Library) with cross-fade transition
-                    Positioned.fill(
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 150),
-                        switchInCurve: Curves.easeIn,
-                        switchOutCurve: Curves.easeOut,
-                        child: provider.currentView == 'dashboard'
-                            ? const DashboardView(key: ValueKey('dashboard'))
-                            : const LibraryView(key: ValueKey('library')),
-                      ),
-                    ),
+    // Register custom dropdown callback
+    provider.onDropdownActionRequested = () {
+      provider.triggerDropdownAction(context);
+    };
 
-                    // Absolute Header overlaid on top
-                    const Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      child: Header(),
-                    ),
+    final cursor = (provider.activeInput == 'xbox' || provider.activeInput == 'playstation')
+        ? SystemMouseCursors.none
+        : MouseCursor.defer;
 
-                    // Footer console prompts
-                    if (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
-                      Positioned(
-                        bottom: 24,
-                        right: 56,
-                        child: _buildFooterPrompts(provider),
+    return MouseRegion(
+      cursor: cursor,
+      onHover: (_) {
+        if (provider.activeInput == 'xbox' || provider.activeInput == 'playstation') {
+          provider.setActiveInput('keyboard');
+        }
+      },
+      child: Scaffold(
+        body: Stack(
+          children: [
+            // Main views row
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Inner view container (shrinks when drawer opens)
+                Expanded(
+                  child: Stack(
+                    children: [
+                      // Active view (Dashboard / Library) with cross-fade transition
+                      Positioned.fill(
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 150),
+                          switchInCurve: Curves.easeIn,
+                          switchOutCurve: Curves.easeOut,
+                          child: provider.currentView == 'dashboard'
+                              ? const DashboardView(key: ValueKey('dashboard'))
+                              : const LibraryView(key: ValueKey('library')),
+                        ),
                       ),
-                  ],
+  
+                      // Absolute Header overlaid on top
+                      const Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        child: Header(),
+                      ),
+  
+                      // Footer console prompts
+                      if (Platform.isWindows || Platform.isLinux || Platform.isMacOS)
+                        Positioned(
+                          bottom: 24,
+                          right: 56,
+                          child: _buildFooterPrompts(provider),
+                        ),
+                    ],
+                  ),
                 ),
-              ),
-
-              // Profile Drawer (slides in on the right)
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeInOut,
-                width: provider.isProfileDrawerOpen ? 320 : 0,
-                child: ClipRect(
-                  child: OverflowBox(
-                    minWidth: 320,
-                    maxWidth: 320,
-                    alignment: Alignment.topRight,
-                    child: provider.isProfileDrawerOpen
-                        ? Semantics(excludeSemantics: true, child: const RepaintBoundary(child: ProfileDrawer()))
-                        : const SizedBox.shrink(),
+                // Edit Game Drawer (slides in on the right, shrinking layout width)
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 300),
+                  curve: Curves.easeInOut,
+                  width: isEditDrawerOpen ? 420 : 0,
+                  child: ClipRect(
+                    child: OverflowBox(
+                      minWidth: 420,
+                      maxWidth: 420,
+                      alignment: Alignment.topRight,
+                      child: isEditDrawerOpen
+                          ? Semantics(excludeSemantics: true, child: const RepaintBoundary(child: GameDrawer()))
+                          : const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+  
+              ],
+            ),
+  
+            // Profile Drawer (slides in on the right as an overlay)
+            AnimatedPositioned(
+              duration: const Duration(milliseconds: 300),
+              curve: Curves.easeInOut,
+              top: 0,
+              bottom: 0,
+              right: provider.isProfileDrawerOpen ? 0 : -320,
+              width: 320,
+              child: _profileDrawerHasOpened
+                  ? Semantics(
+                      excludeSemantics: !provider.isProfileDrawerOpen,
+                      child: const RepaintBoundary(
+                        child: ProfileDrawer(),
+                      ),
+                    )
+                  : const SizedBox.shrink(),
+            ),
+  
+            // Add Game slide-over overlay (slides in on the right with dark blur backdrop)
+            if (provider.isAddModalOpen)
+              Positioned.fill(
+                child: Semantics(
+                  excludeSemantics: true,
+                  child: const RepaintBoundary(
+                    child: AddGameModal(),
                   ),
                 ),
               ),
-              // Edit Game Drawer (slides in on the right, shrinking layout width)
-              AnimatedContainer(
-                duration: const Duration(milliseconds: 300),
-                curve: Curves.easeInOut,
-                width: isEditDrawerOpen ? 420 : 0,
-                child: ClipRect(
-                  child: OverflowBox(
-                    minWidth: 420,
-                    maxWidth: 420,
-                    alignment: Alignment.topRight,
-                    child: isEditDrawerOpen
-                        ? Semantics(excludeSemantics: true, child: const RepaintBoundary(child: GameDrawer()))
-                        : const SizedBox.shrink(),
-                  ),
+  
+            // Boot Splash Screen overlay
+            if (_showBootSplash)
+              Positioned.fill(
+                child: BootSplashScreen(
+                  onFinished: () {
+                    setState(() {
+                      _showBootSplash = false;
+                    });
+                  },
                 ),
               ),
-
-            ],
-          ),
-
-          // Add Game slide-over overlay (slides in on the right with dark blur backdrop)
-          if (provider.isAddModalOpen)
-            Positioned.fill(
-              child: Semantics(
-                excludeSemantics: true,
-                child: const RepaintBoundary(
-                  child: AddGameModal(),
-                ),
-              ),
-            ),
-          
-          // Boot Splash Screen overlay
-          if (_showBootSplash)
-            Positioned.fill(
-              child: BootSplashScreen(
-                onFinished: () {
-                  setState(() {
-                    _showBootSplash = false;
-                  });
-                },
-              ),
-            ),
-        ],
+          ],
+        ),
       ),
     );
   }

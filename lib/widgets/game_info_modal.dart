@@ -35,10 +35,18 @@ class _GameInfoModalState extends State<GameInfoModal>
   late final AnimationController _controller;
   late final Animation<double> _fadeAnim;
   late final Animation<double> _scaleAnim;
+  DateTime? _resolvedLastPlayed;
+  late final FocusNode _focusNode;
+  bool _isDismissing = false;
+  AppProvider? _appProvider;
 
   @override
   void initState() {
     super.initState();
+    _appProvider = Provider.of<AppProvider>(context, listen: false);
+    _focusNode = FocusNode()..requestFocus();
+    _resolvedLastPlayed = widget.game.lastPlayed;
+    _resolveSteamLastPlayed();
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 300),
@@ -50,26 +58,45 @@ class _GameInfoModalState extends State<GameInfoModal>
 
     // Register back button handler for controller/gamepad
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
-        Provider.of<AppProvider>(context, listen: false).onInfoModalCloseRequested = () {
+      if (mounted && _appProvider != null) {
+        _appProvider!.onInfoModalCloseRequested = () {
           _dismiss();
+        };
+        _appProvider!.onInfoModalPlayRequested = () {
+          _dismiss();
+          widget.onPlay();
         };
       }
     });
   }
 
+  Future<void> _resolveSteamLastPlayed() async {
+    if (widget.game.launchType == 'steam') {
+      final steamLastPlayed = await PathResolver.getSteamLastPlayed(widget.game.executablePath);
+      if (steamLastPlayed != null && mounted) {
+        setState(() {
+          _resolvedLastPlayed = steamLastPlayed;
+        });
+      }
+    }
+  }
+
   @override
   void dispose() {
-    // Unregister callback safely
-    try {
-      final provider = Provider.of<AppProvider>(context, listen: false);
-      provider.onInfoModalCloseRequested = null;
-    } catch (_) {}
+    _focusNode.dispose();
+    // Unregister callback safely using stored provider reference
+    _appProvider?.onInfoModalCloseRequested = null;
+    _appProvider?.onInfoModalPlayRequested = null;
     _controller.dispose();
     super.dispose();
   }
 
   Future<void> _dismiss() async {
+    if (_isDismissing) return;
+    _isDismissing = true;
+    // Clear callback immediately to unlock main screen inputs
+    _appProvider?.onInfoModalCloseRequested = null;
+    _appProvider?.onInfoModalPlayRequested = null;
     await _controller.reverse();
     if (mounted) Navigator.of(context).pop();
   }
@@ -98,11 +125,15 @@ class _GameInfoModalState extends State<GameInfoModal>
     final game = widget.game;
 
     return KeyboardListener(
-      focusNode: FocusNode()..requestFocus(),
+      focusNode: _focusNode,
       onKeyEvent: (event) {
-        if (event is KeyDownEvent &&
-            event.logicalKey == LogicalKeyboardKey.escape) {
+        if (event is! KeyDownEvent) return;
+        final key = event.logicalKey;
+        if (key == LogicalKeyboardKey.escape) {
           _dismiss();
+        } else if (key == LogicalKeyboardKey.enter) {
+          _dismiss();
+          widget.onPlay();
         }
       },
       child: FadeTransition(
@@ -303,10 +334,10 @@ class _GameInfoModalState extends State<GameInfoModal>
                               icon: Icons.calendar_today_outlined,
                               label: 'Added ${_formatDate(game.createdAt)}',
                             ),
-                          if (game.lastPlayed != null)
+                          if (_resolvedLastPlayed != null)
                             _MetaChip(
                               icon: Icons.history_outlined,
-                              label: 'Played ${_formatDate(game.lastPlayed)}',
+                              label: 'Played ${_formatDate(_resolvedLastPlayed)}',
                             ),
                         ],
                       ),

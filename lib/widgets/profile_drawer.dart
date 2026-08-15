@@ -236,7 +236,7 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
               // Low Performance Mode Toggle
               SwitchListTile(
                 title: const Text(
-                  'LOW-PERFORMANCE MODE',
+                  'PERFORMANCE MODE',
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.bold,
@@ -255,6 +255,34 @@ class _ProfileDrawerState extends State<ProfileDrawer> {
                 onChanged: (bool value) async {
                   provider.playSound('select');
                   await provider.updateSetting('low_performance_mode', value ? 'true' : 'false');
+                },
+                activeColor: Colors.blue,
+                contentPadding: EdgeInsets.zero,
+              ),
+              const SizedBox(height: 4),
+
+              // Auto-Close on Launch Toggle
+              SwitchListTile(
+                title: const Text(
+                  'AUTO-CLOSE',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 1.0,
+                    color: Colors.white,
+                  ),
+                ),
+                subtitle: const Text(
+                  'Automatically closes the launcher 5 seconds after launching a game.',
+                  style: TextStyle(
+                    fontSize: 9,
+                    color: Color(0xFF64748B),
+                  ),
+                ),
+                value: provider.settings['close_on_launch'] == 'true',
+                onChanged: (bool value) async {
+                  provider.playSound('select');
+                  await provider.updateSetting('close_on_launch', value ? 'true' : 'false');
                 },
                 activeColor: Colors.blue,
                 contentPadding: EdgeInsets.zero,

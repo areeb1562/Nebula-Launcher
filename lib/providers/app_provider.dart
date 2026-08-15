@@ -41,7 +41,26 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   bool get isInfoModalOpen => onInfoModalCloseRequested != null;
 
+  /// Callback registered by the GameInfoModal to handle play button / launch requests.
+  VoidCallback? onInfoModalPlayRequested;
 
+  // Custom Library dropdown state
+  int _activeDropdownIdx = -1;
+  int _focusedDropdownItemIdx = 0;
+  VoidCallback? onDropdownActionRequested;
+
+  int get activeDropdownIdx => _activeDropdownIdx;
+  int get focusedDropdownItemIdx => _focusedDropdownItemIdx;
+
+  void setActiveDropdownIdx(int val) {
+    _activeDropdownIdx = val;
+    notifyListeners();
+  }
+
+  void setFocusedDropdownItemIdx(int val) {
+    _focusedDropdownItemIdx = val;
+    notifyListeners();
+  }
 
   // Profile drawer state
   bool _isProfileDrawerOpen = false;
@@ -345,12 +364,20 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
     _isGameRunning = true;
     notifyListeners();
 
-    // Clear decoded images from memory during gameplay to release all RAM
-    PaintingBinding.instance.imageCache.clear();
-    PaintingBinding.instance.imageCache.clearLiveImages();
+    // Clear decoded images from memory asynchronously during gameplay (after 2 seconds)
+    // to avoid blocking the main UI thread during transition sound and animation play.
+    Future.delayed(const Duration(seconds: 2), () {
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    });
 
     try {
       await LauncherService.instance.launchGame(game, _settings);
+      if (_settings['close_on_launch'] == 'true') {
+        Future.delayed(const Duration(seconds: 5), () {
+          exit(0);
+        });
+      }
     } catch (e) {
       debugPrint('Failed to launch game: $e');
       _isGameRunning = false;
@@ -364,7 +391,21 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
   // Navigation & selection (keyboard / gamepad)
   // ---------------------------------------------------------------------
   void handleNavigate(String direction) {
-    if (_isAddModalOpen || _selectedGameForEdit != null) return;
+    if (_isAddModalOpen || _selectedGameForEdit != null || _isProfileDrawerOpen || isInfoModalOpen) return;
+
+    if (_currentView == 'library' && _activeDropdownIdx != -1) {
+      if (direction == 'up') {
+        _focusedDropdownItemIdx = (_focusedDropdownItemIdx - 1).clamp(0, 4);
+        _playSound('navigate');
+        notifyListeners();
+      } else if (direction == 'down') {
+        _focusedDropdownItemIdx = (_focusedDropdownItemIdx + 1).clamp(0, 4);
+        _playSound('navigate');
+        notifyListeners();
+      }
+      return;
+    }
+
     bool navigated = false;
     if (_currentView == 'dashboard') {
       if (_focusedElement == 'carousel') {
@@ -437,7 +478,14 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void handleSelect() {
-    if (_isAddModalOpen) return;
+    if (_isAddModalOpen || _selectedGameForEdit != null || _isProfileDrawerOpen) return;
+    if (isInfoModalOpen) {
+      if (onInfoModalPlayRequested != null) {
+        _playSound('select');
+        onInfoModalPlayRequested!();
+      }
+      return;
+    }
     if (_currentView == 'dashboard') {
       if (_focusedElement == 'carousel') {
         _focusedElement = 'play-btn';
@@ -462,7 +510,17 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
       if (_focusedRowIdx == -1) {
         setAddModalOpen(true);
       } else if (_games.isNotEmpty && _focusedRowIdx < _games.length) {
-        setSelectedGameForEdit(_games[_focusedRowIdx]);
+        if (_activeDropdownIdx == -1) {
+          _activeDropdownIdx = _focusedRowIdx;
+          _focusedDropdownItemIdx = 0;
+          _playSound('select');
+          notifyListeners();
+        } else {
+          if (onDropdownActionRequested != null) {
+            _playSound('select');
+            onDropdownActionRequested!();
+          }
+        }
       }
     }
   }
@@ -471,6 +529,12 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (onInfoModalCloseRequested != null) {
       _playSound('back');
       onInfoModalCloseRequested!();
+      return;
+    }
+    if (_activeDropdownIdx != -1) {
+      _activeDropdownIdx = -1;
+      _playSound('back');
+      notifyListeners();
       return;
     }
     if (_isProfileDrawerOpen) {
@@ -489,7 +553,7 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   void handleMenu() {
-    if (_isAddModalOpen || _selectedGameForEdit != null) return;
+    if (_isAddModalOpen || _selectedGameForEdit != null || _isProfileDrawerOpen || isInfoModalOpen) return;
     _playSound('select');
     _currentView = _currentView == 'dashboard' ? 'library' : 'dashboard';
     _focusedRowIdx = -1;
@@ -497,6 +561,64 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
       _focusedElement = 'carousel';
     }
     notifyListeners();
+  }
+
+  Future<void> triggerDropdownAction(BuildContext context, {int? forceActionIdx}) async {
+    final actionIdx = forceActionIdx ?? _focusedDropdownItemIdx;
+    final gameIdx = _activeDropdownIdx;
+    if (gameIdx == -1 || _games.isEmpty || gameIdx >= _games.length) return;
+
+    final game = _games[gameIdx];
+
+    // Close dropdown
+    _activeDropdownIdx = -1;
+    notifyListeners();
+
+    if (actionIdx == 0) {
+      playGame(game);
+    } else if (actionIdx == 1) {
+      setSelectedGameForEdit(game);
+    } else if (actionIdx == 2) {
+      if (gameIdx > 0) {
+        await reorderGames(gameIdx, gameIdx - 1);
+        _focusedRowIdx = gameIdx - 1;
+        notifyListeners();
+      }
+    } else if (actionIdx == 3) {
+      if (gameIdx < _games.length - 1) {
+        await reorderGames(gameIdx, gameIdx + 1);
+        _focusedRowIdx = gameIdx + 1;
+        notifyListeners();
+      }
+    } else if (actionIdx == 4) {
+      // Delete confirmation
+      final confirm = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          backgroundColor: const Color(0xFF0F172A),
+          title: const Text('DELETE GAME', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.white)),
+          content: Text('Are you sure you want to delete ${game.name}?', style: const TextStyle(fontSize: 12, color: Color(0xFF64748B))),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('CANCEL', style: TextStyle(color: Color(0xFF64748B), fontSize: 11)),
+            ),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('DELETE', style: TextStyle(fontSize: 11, color: Colors.white, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
+      );
+      if (confirm == true && game.id != null) {
+        await deleteGame(game.id!);
+        if (_focusedRowIdx >= _games.length) {
+          _focusedRowIdx = _games.length - 1;
+        }
+        notifyListeners();
+      }
+    }
   }
 
   // ---------------------------------------------------------------------
@@ -567,6 +689,19 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
           setActiveInput(controllerStyle);
           handleBack();
         }
+        if (state.buttonY && !(_prevGamepadButtons['buttonY'] ?? false)) {
+          setActiveInput(controllerStyle);
+          if (isInfoModalOpen) {
+            if (onInfoModalPlayRequested != null) {
+              _playSound('select');
+              onInfoModalPlayRequested!();
+            }
+          } else if (!_isProfileDrawerOpen && !_isAddModalOpen && _selectedGameForEdit == null) {
+            setProfileDrawerOpen(true);
+          } else if (_isProfileDrawerOpen) {
+            setProfileDrawerOpen(false);
+          }
+        }
         if (state.buttonStart && !(_prevGamepadButtons['buttonStart'] ?? false)) {
           setActiveInput(controllerStyle);
           handleMenu();
@@ -574,6 +709,7 @@ class AppProvider extends ChangeNotifier with WidgetsBindingObserver {
         // Save button states for debounce
         _prevGamepadButtons['buttonA'] = state.buttonA;
         _prevGamepadButtons['buttonB'] = state.buttonB;
+        _prevGamepadButtons['buttonY'] = state.buttonY;
         _prevGamepadButtons['buttonStart'] = state.buttonStart;
       } catch (_) {
         // ignore polling errors
