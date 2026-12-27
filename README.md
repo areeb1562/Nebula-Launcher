@@ -4,6 +4,8 @@ A lightweight, console-style game launcher built for Windows PC.
 
 Add your PC games and emulators, customize their artwork, and launch everything from a clean fullscreen interface with a controller, keyboard, or mouse.
 
+![Nebula Launcher](docs/screenshot.jpg)
+
 ## Download
 
 | Platform | File | Size | Download |
